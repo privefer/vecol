@@ -1,0 +1,17 @@
+[
+  {
+    "aula": "1ro Primaria",
+    "cursos": ["Comunicación", "Matemáticas", "Ciencias", "Personal Social", "Inglés", "Computación"],
+    "alumnos": ["Estudiante Demo 1", "Estudiante Demo 2"]
+  },
+  {
+    "aula": "2do Primaria",
+    "cursos": ["Comunicación", "Matemáticas", "Ciencias", "Personal Social", "Inglés", "Computación"],
+    "alumnos": ["Estudiante Demo 3"]
+  },
+  {
+    "aula": "1ro Secundaria",
+    "cursos": ["Comunicación", "Matemáticas", "Ciencias", "Historia", "Inglés", "Computación"],
+    "alumnos": ["Estudiante Demo 4"]
+  }
+]

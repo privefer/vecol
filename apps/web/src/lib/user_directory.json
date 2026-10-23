@@ -1,0 +1,10 @@
+[
+  { "code": "1000", "pin": "1000", "role": "DIRECTOR", "name": "Dirección General", "grado": null },
+  { "code": "1001", "pin": "1001", "role": "AUXILIAR", "name": "Auxiliar Académico", "grado": "General" },
+  { "code": "1002", "pin": "1002", "role": "DOCENTE", "name": "Docente Primaria", "grado": "1ro Primaria" },
+  { "code": "1003", "pin": "1003", "role": "DOCENTE", "name": "Docente Matemáticas", "grado": "Secundaria" },
+  { "code": "2001", "pin": "2001", "role": "ALUMNO", "name": "Estudiante Demo 1", "grado": "1ro Primaria" },
+  { "code": "2002", "pin": "2002", "role": "ALUMNO", "name": "Estudiante Demo 2", "grado": "1ro Primaria" },
+  { "code": "2003", "pin": "2003", "role": "ALUMNO", "name": "Estudiante Demo 3", "grado": "2do Primaria" },
+  { "code": "2004", "pin": "2004", "role": "ALUMNO", "name": "Estudiante Demo 4", "grado": "1ro Secundaria" }
+]

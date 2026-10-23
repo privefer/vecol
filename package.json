@@ -1,0 +1,24 @@
+{
+  "name": "vecol",
+  "version": "1.0.0",
+  "description": "VECOL — Plataforma de Gestión Escolar y Evaluación Académica Multi-Colegio",
+  "main": "index.js",
+  "scripts": {
+    "dev": "cd apps/web && npm run dev",
+    "build": "cd apps/web && npm run build",
+    "start": "cd apps/web && npm run start",
+    "test": "node apps/web/tests/security_and_functional.test.js"
+  },
+  "keywords": [
+    "vecol",
+    "intranet",
+    "colegios",
+    "minedu",
+    "siagie",
+    "evaluacion",
+    "boletas"
+  ],
+  "author": "VECOL Team",
+  "license": "MIT",
+  "type": "commonjs"
+}
