@@ -1,57 +1,40 @@
 # Dockerfile para despliegue en Railway/Render/Fly.io
-# Multi-stage build optimizado para monorepo con workspaces
+# Multi-stage build de la aplicación web (apps/web)
 
 # ============================================
 # STAGE 1: Base & Dependencies
 # ============================================
 FROM node:20-alpine AS base
 
-# Instalar dependencias del sistema necesarias para Prisma
 RUN apk add --no-cache \
     openssl \
-    libc6-compat
+    libc6-compat \
+    python3 \
+    make \
+    g++
 
-WORKDIR /app
+WORKDIR /app/apps/web
 
-# Copiar todos los package.json para aprovechar cache de capas
-COPY package*.json ./
-COPY apps/web/package*.json ./apps/web/
-COPY apps/api/package*.json ./apps/api/
-COPY packages/database/package*.json ./packages/database/
-
-# Instalar dependencias del monorepo (incluyendo devDependencies para build)
-RUN npm ci --workspaces --include-workspace-root
-
-# ============================================
-# STAGE 2: Generate Prisma Client
-# ============================================
-FROM base AS prisma-generate
-
-WORKDIR /app
-
-# Copiar schemas de Prisma
-COPY apps/web/prisma ./apps/web/prisma/
-COPY packages/database/schema.prisma ./packages/database/schema.prisma
-
-# Generar Prisma Client para ambos proyectos
-RUN cd apps/web && npx prisma generate
-RUN cd packages/database && npx prisma generate
+# Install only the web app (it has its own package-lock.json)
+COPY apps/web/package*.json ./
+# postinstall runs `prisma generate`, so the schema must exist before npm ci
+COPY apps/web/prisma ./prisma
+RUN npm ci
 
 # ============================================
-# STAGE 3: Build Application
+# STAGE 2: Build Application
 # ============================================
-FROM prisma-generate AS builder
+FROM base AS builder
 
-WORKDIR /app
+WORKDIR /app/apps/web
 
-# Copiar código fuente completo
-COPY . .
+COPY apps/web ./
 
-# Build de la aplicación Next.js
-RUN cd apps/web && npm run build
+RUN npx prisma generate
+RUN npm run build
 
 # ============================================
-# STAGE 4: Production Runtime
+# STAGE 3: Production Runtime
 # ============================================
 FROM node:20-alpine AS runner
 
@@ -78,9 +61,9 @@ COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder /app/apps/web/.next/standalone ./apps/web/
 COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder /app/apps/web/prisma ./apps/web/prisma
-COPY --from=builder /app/packages/database/schema.prisma ./packages/database/schema.prisma
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/apps/web/node_modules/.prisma ./apps/web/node_modules/.prisma
+COPY --from=builder /app/apps/web/node_modules/@prisma ./apps/web/node_modules/@prisma
+COPY --from=builder /app/apps/web/node_modules/prisma ./apps/web/node_modules/prisma
 
 # Crear directorio para base de datos y uploads
 RUN mkdir -p /app/data /app/uploads && chown -R nextjs:nodejs /app/data /app/uploads
