@@ -80,4 +80,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
 
 # Comando de inicio: migraciones + servidor
-CMD ["sh", "-c", "cd /app/apps/web && npx prisma migrate deploy && node server.js"]
+CMD ["sh", "-c", "cd /app/apps/web && node node_modules/prisma/build/index.js migrate deploy && node server.js"]
