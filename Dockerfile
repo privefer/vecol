@@ -34,7 +34,7 @@ WORKDIR /app
 
 # Copiar schema de Prisma
 COPY apps/web/prisma ./apps/web/prisma/
-COPY packages/database/prisma ./packages/database/prisma/
+COPY packages/database/schema.prisma ./packages/database/schema.prisma
 
 # Generar Prisma Client
 RUN cd apps/web && npx prisma generate
@@ -81,7 +81,7 @@ COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder /app/apps/web/.next/standalone ./apps/web/
 COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder /app/apps/web/prisma ./apps/web/prisma
-COPY --from=builder /app/packages/database/prisma ./packages/database/prisma
+COPY --from=builder /app/packages/database/schema.prisma ./packages/database/schema.prisma
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 
