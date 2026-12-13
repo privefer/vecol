@@ -1,13 +1,18 @@
 {
   "name": "vecol",
-  "version": "1.0.0",
+  "version": "2.5.0",
   "description": "VECOL — Plataforma de Gestión Escolar y Evaluación Académica Multi-Colegio",
   "main": "index.js",
   "scripts": {
     "dev": "cd apps/web && npm run dev",
     "build": "cd apps/web && npm run build",
     "start": "cd apps/web && npm run start",
-    "test": "node apps/web/tests/security_and_functional.test.js"
+    "test": "node apps/web/tests/security_and_functional.test.js",
+    "db:generate": "cd apps/web && npx prisma generate",
+    "db:push": "cd apps/web && npx prisma db push",
+    "db:migrate": "cd apps/web && npx prisma migrate deploy",
+    "db:seed": "cd apps/web && node prisma/seed-production.js",
+    "db:studio": "cd apps/web && npx prisma studio"
   },
   "keywords": [
     "vecol",
@@ -20,5 +25,9 @@
   ],
   "author": "VECOL Team",
   "license": "MIT",
-  "type": "commonjs"
+  "type": "commonjs",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

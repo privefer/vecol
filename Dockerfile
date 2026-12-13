@@ -1,28 +1,25 @@
 # Dockerfile para despliegue en Railway/Render/Fly.io
-# Multi-stage build para optimizar tamaño
+# Multi-stage build optimizado para monorepo con workspaces
 
 # ============================================
 # STAGE 1: Base & Dependencies
 # ============================================
 FROM node:20-alpine AS base
 
-# Instalar dependencias del sistema necesarias para Prisma y sharp
+# Instalar dependencias del sistema necesarias para Prisma
 RUN apk add --no-cache \
     openssl \
-    libc6-compat \
-    python3 \
-    make \
-    g++
+    libc6-compat
 
 WORKDIR /app
 
-# Copiar archivos de configuración de paquetes
+# Copiar todos los package.json para aprovechar cache de capas
 COPY package*.json ./
 COPY apps/web/package*.json ./apps/web/
 COPY apps/api/package*.json ./apps/api/
 COPY packages/database/package*.json ./packages/database/
 
-# Instalar dependencias (incluyendo devDependencies para build)
+# Instalar dependencias del monorepo (incluyendo devDependencies para build)
 RUN npm ci --workspaces --include-workspace-root
 
 # ============================================
@@ -32,11 +29,11 @@ FROM base AS prisma-generate
 
 WORKDIR /app
 
-# Copiar schema de Prisma
+# Copiar schemas de Prisma
 COPY apps/web/prisma ./apps/web/prisma/
 COPY packages/database/schema.prisma ./packages/database/schema.prisma
 
-# Generar Prisma Client
+# Generar Prisma Client para ambos proyectos
 RUN cd apps/web && npx prisma generate
 RUN cd packages/database && npx prisma generate
 
@@ -47,7 +44,7 @@ FROM prisma-generate AS builder
 
 WORKDIR /app
 
-# Copiar código fuente
+# Copiar código fuente completo
 COPY . .
 
 # Build de la aplicación Next.js
@@ -76,7 +73,7 @@ ENV NODE_ENV=production
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-# Copiar archivos necesarios desde builder
+# Copiar archivos necesarios desde builder (output standalone)
 COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder /app/apps/web/.next/standalone ./apps/web/
 COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
