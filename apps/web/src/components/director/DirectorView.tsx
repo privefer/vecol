@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Users, 
   BookOpen, 
@@ -24,13 +24,20 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
-  X
+  X,
+  Loader2,
+  ChevronDown
 } from 'lucide-react';
 import { 
   addComunicado, 
-  gestionarPago, 
   toggleAutorizarBimestre, 
-  toggleAutorizarTodasBoletas 
+  toggleAutorizarTodasBoletas,
+  aprobarPago,
+  rechazarPago,
+  obtenerConfiguracionesMensualidad,
+  procesarSuspensionAutomatica,
+  obtenerAlumnosSuspendidos,
+  reactivarAlumno
 } from '../../app/actions';
 import AsistenciaModule from '../asistencia/AsistenciaModule';
 import BoletaOficial from '../boleta/BoletaOficial';
@@ -45,7 +52,11 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
   const [comunicadoFechaEvento, setComunicadoFechaEvento] = useState('');
   const [isPublicando, setIsPublicando] = useState(false);
   const [docenteFiltro, setDocenteFiltro] = useState('');
+  
+  // Estados para Pagos Profesionalizado
   const [pagoTabFiltro, setPagoTabFiltro] = useState('TODOS');
+  const [pagoFiltroMes, setPagoFiltroMes] = useState<number | null>(null);
+  const [pagoFiltroAnio, setPagoFiltroAnio] = useState<number | null>(null);
   const [pagoBusqueda, setPagoBusqueda] = useState('');
   const [previewVoucher, setPreviewVoucher] = useState<{
     id: string;
@@ -56,6 +67,16 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
     op?: string;
     estado: string;
   } | null>(null);
+  const [showRechazarModal, setShowRechazarModal] = useState<{
+    pagoId: string;
+    alumno: string;
+    concepto: string;
+  } | null>(null);
+  const [rechazoMotivo, setRechazoMotivo] = useState('');
+  const [pagosRecargando, setPagosRecargando] = useState(false);
+  const [periodosPagoDisponibles, setPeriodosPagoDisponibles] = useState<any[]>([]);
+  const [suspensiones, setSuspensiones] = useState<any[]>([]);
+  const [mostrarSuspensiones, setMostrarSuspensiones] = useState(false);
 
   // Bimestres y autorización
   const [bimestresList, setBimestresList] = useState<any[]>(
@@ -187,16 +208,60 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
       author: c.author ? `${c.author.firstName} ${c.author.lastName}` : 'Dirección'
     }));
 
+  // Cargar periodos de pago disponibles para filtros
+  useEffect(() => {
+    const cargarPeriodos = async () => {
+      const res = await obtenerConfiguracionesMensualidad();
+      if (res.success) {
+        setPeriodosPagoDisponibles(res.configs.map((c: any) => ({
+          mes: c.mes,
+          anio: c.anio,
+          configuracionMensualidad: c
+        })));
+      }
+    };
+    cargarPeriodos();
+  }, []);
+
+  // Cargar suspensiones al montar
+  useEffect(() => {
+    const cargarSuspensiones = async () => {
+      const res = await obtenerAlumnosSuspendidos();
+      if (res.success) setSuspensiones(res.suspensiones);
+    };
+    cargarSuspensiones();
+  }, []);
+
   const handleAprobarPago = async (pagoId: string) => {
-    await gestionarPago(pagoId, 'APROBADO');
+    const res = await aprobarPago(pagoId);
+    if (res?.error) return alert(res.error);
     alert("Pago aprobado exitosamente.");
     window.location.reload();
   };
 
-  const handleRechazarPago = async (pagoId: string) => {
-    if (!confirm("¿Deseas rechazar este comprobante de pago?")) return;
-    await gestionarPago(pagoId, 'RECHAZADO');
-    alert("Pago marcado como rechazado.");
+  const handleRechazarPagoConMotivo = async () => {
+    if (!showRechazarModal || !rechazoMotivo.trim()) return;
+    const res = await rechazarPago(showRechazarModal.pagoId, rechazoMotivo.trim());
+    if (res?.error) return alert(res.error);
+    alert("Pago rechazado y alumno notificado.");
+    setShowRechazarModal(null);
+    setRechazoMotivo('');
+    window.location.reload();
+  };
+
+  const handleEjecutarSuspensionAutomatica = async () => {
+    if (!confirm("¿Ejecutar proceso automático de suspensión por pagos vencidos? Esto suspenderá a alumnos sin pago aprobado del mes anterior.")) return;
+    const res = await procesarSuspensionAutomatica();
+    if (res?.error) return alert(res.error);
+    alert(`Proceso completado: ${res.suspendidos} suspendidos, ${res.conPagoAprobado} con pago aprobado, ${res.conPagoPendiente} con comprobante en validación.`);
+    window.location.reload();
+  };
+
+  const handleReactivarAlumno = async (alumnoId: string, periodoPagoId: string) => {
+    if (!confirm("¿Reactivar a este alumno? Se restaurará su acceso al sistema.")) return;
+    const res = await reactivarAlumno(alumnoId, periodoPagoId);
+    if (res?.error) return alert(res.error);
+    alert("Alumno reactivado exitosamente.");
     window.location.reload();
   };
 
@@ -205,7 +270,20 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
   const totalRecaudado = pagos
     .filter((p: any) => p.estado === 'APROBADO')
     .reduce((acc: number, p: any) => acc + (p.monto || 0), 0);
-  const pagosPendientes = pagos.filter((p: any) => p.estado === 'PENDIENTE');
+  const pagosPendientes = pagos.filter((p: any) => p.estado === 'PENDIENTE_VALIDACION');
+
+  // Filtrar pagos según filtros activos
+  const pagosFiltrados = pagos.filter((p: any) => {
+    if (pagoTabFiltro !== 'TODOS' && p.estado !== pagoTabFiltro) return false;
+    if (pagoFiltroMes && p.periodoPago?.mes !== pagoFiltroMes) return false;
+    if (pagoFiltroAnio && p.periodoPago?.anio !== pagoFiltroAnio) return false;
+    if (!pagoBusqueda) return true;
+    const q = pagoBusqueda.toLowerCase();
+    const alName = `${p.alumno?.lastName} ${p.alumno?.firstName}`.toLowerCase();
+    const op = (p.numeroOperacion || '').toLowerCase();
+    const concepto = (p.concepto || '').toLowerCase();
+    return alName.includes(q) || op.includes(q) || concepto.includes(q);
+  });
 
   return (
     <div className="space-y-6">
@@ -689,48 +767,110 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
         </div>
       )}
 
-      {/* PESTAÑA: TESORERÍA / PAGOS YAPE */}
+      {/* PESTAÑA: TESORERÍA / PAGOS PROFESIONALIZADO */}
       {activeTab === 'pagos' && (
         <div className="space-y-6">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900">Tesorería Escolar: Auditoría de Vouchers Yape</h2>
-              <p className="text-xs text-slate-500">
-                Verifica los comprobantes y códigos de operación reportados por los alumnos y apoderados.
-              </p>
+          {/* Header con métricas */}
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-blue-600" />
+                  Tesorería Escolar: Gestión Profesional de Pagos
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Panel completo de auditoría, validación, control de mensualidades y suspensión automática.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl">
+                  Total Aprobado: S/. {totalRecaudado.toFixed(2)}
+                </span>
+                <span className="text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200 px-3 py-1.5 rounded-xl">
+                  Pendientes Validación: {pagos.filter((p: any) => p.estado === 'PENDIENTE_VALIDACION').length}
+                </span>
+                <span className="text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl">
+                  Vencidos: {pagos.filter((p: any) => p.estado === 'VENCIDO').length}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl">
-                Total Aprobado: S/. {totalRecaudado.toFixed(2)}
-              </span>
+
+            {/* Métricas rápidas */}
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center">
+                <div className="text-2xl font-black text-blue-900">{pagos.filter((p: any) => p.estado === 'PENDIENTE_PAGO').length}</div>
+                <div className="text-[10px] text-slate-500 font-medium uppercase">Por Pagar</div>
+              </div>
+              <div className="bg-blue-50 p-4 rounded-xl border border-blue-200 text-center">
+                <div className="text-2xl font-black text-blue-900">{pagos.filter((p: any) => p.estado === 'PENDIENTE_VALIDACION').length}</div>
+                <div className="text-[10px] text-blue-700 font-medium uppercase">En Validación</div>
+              </div>
+              <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-200 text-center">
+                <div className="text-2xl font-black text-emerald-900">{pagos.filter((p: any) => p.estado === 'APROBADO').length}</div>
+                <div className="text-[10px] text-emerald-700 font-medium uppercase">Aprobados</div>
+              </div>
+              <div className="bg-rose-50 p-4 rounded-xl border border-rose-200 text-center">
+                <div className="text-2xl font-black text-rose-900">{pagos.filter((p: any) => p.estado === 'RECHAZADO').length}</div>
+                <div className="text-[10px] text-rose-700 font-medium uppercase">Rechazados</div>
+              </div>
+              <div className="bg-amber-50 p-4 rounded-xl border border-amber-200 text-center">
+                <div className="text-2xl font-black text-amber-900">{pagos.filter((p: any) => p.estado === 'VENCIDO').length}</div>
+                <div className="text-[10px] text-amber-700 font-medium uppercase">Vencidos</div>
+              </div>
             </div>
           </div>
 
-          {/* Filtros de Pagos */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-              {['TODOS', 'PENDIENTE', 'APROBADO', 'RECHAZADO'].map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setPagoTabFiltro(tab)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    pagoTabFiltro === tab
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
-                  }`}
+          {/* Filtros avanzados */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+            <div className="flex flex-col sm:flex-row gap-3">
+              {/* Filtro por estado */}
+              <div className="flex-1 flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+                {['TODOS', 'PENDIENTE_PAGO', 'PENDIENTE_VALIDACION', 'APROBADO', 'RECHAZADO', 'VENCIDO'].map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setPagoTabFiltro(tab)}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-bold transition-all ${
+                      pagoTabFiltro === tab
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {tab === 'TODOS' ? `Todos (${pagos.length})` : 
+                     tab === 'PENDIENTE_PAGO' ? `Por Pagar` :
+                     tab === 'PENDIENTE_VALIDACION' ? `En Validación (${pagos.filter((p: any) => p.estado === 'PENDIENTE_VALIDACION').length})` :
+                     tab === 'APROBADO' ? 'Aprobados' :
+                     tab === 'RECHAZADO' ? 'Rechazados' : 'Vencidos'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Filtro por mes/año */}
+              <div className="flex items-center gap-2 sm:w-64">
+                <label className="text-[10px] font-bold text-slate-600 whitespace-nowrap">Período:</label>
+                <select
+                  className="flex-1 border border-slate-300 px-3 py-2 rounded-xl text-xs font-medium text-slate-900 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  value={`${pagoFiltroMes || ''}-${pagoFiltroAnio || ''}`}
+                  onChange={e => {
+                    const [mes, anio] = e.target.value.split('-');
+                    setPagoFiltroMes(mes ? parseInt(mes) : null);
+                    setPagoFiltroAnio(anio ? parseInt(anio) : null);
+                  }}
                 >
-                  {tab === 'TODOS' ? `Todos (${pagos.length})` : 
-                   tab === 'PENDIENTE' ? `Pendientes (${pagosPendientes.length})` :
-                   tab === 'APROBADO' ? 'Aprobados' : 'Rechazados'}
-                </button>
-              ))}
+                  <option value="">Todos los períodos</option>
+                  {periodosPagoDisponibles.map((pp: any) => (
+                    <option key={`${pp.mes}-${pp.anio}`} value={`${pp.mes}-${pp.anio}`}>
+                      {pp.configuracionMensualidad?.concepto || `${pp.mes}/${pp.anio}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div className="relative w-full sm:w-60">
+            <div className="relative w-full sm:w-80">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input 
                 type="text"
-                placeholder="Buscar por estudiante u operación..."
+                placeholder="Buscar: estudiante, operación, concepto..."
                 className="w-full border border-slate-300 pl-9 pr-3 py-2 rounded-xl text-xs font-medium text-slate-900 bg-slate-50"
                 value={pagoBusqueda}
                 onChange={e => setPagoBusqueda(e.target.value)}
@@ -738,112 +878,209 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
             </div>
           </div>
 
+          {/* Tabla de pagos profesionalizada */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                   <tr>
                     <th className="p-3">ESTUDIANTE</th>
+                    <th className="p-3">CÓDIGO</th>
+                    <th className="p-3">GRADO/SECCIÓN</th>
                     <th className="p-3">CONCEPTO</th>
+                    <th className="p-3">PERÍODO</th>
                     <th className="p-3">MONTO</th>
+                    <th className="p-3">MÉTODO</th>
                     <th className="p-3">N° OPERACIÓN</th>
                     <th className="p-3">VOUCHER</th>
+                    <th className="p-3">FECHA ENVÍO</th>
                     <th className="p-3 text-center">ESTADO</th>
+                    <th className="p-3 text-center">APROBADO POR</th>
+                    <th className="p-3 text-center">FECHA APROB.</th>
+                    <th className="p-3 text-center">MOTIVO RECHAZO</th>
                     <th className="p-3 text-center">ACCIONES</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {pagos
-                    .filter((p: any) => {
-                      if (pagoTabFiltro !== 'TODOS' && p.estado !== pagoTabFiltro) return false;
-                      if (!pagoBusqueda) return true;
-                      const q = pagoBusqueda.toLowerCase();
-                      const alName = `${p.alumno?.lastName} ${p.alumno?.firstName}`.toLowerCase();
-                      const op = (p.numeroOperacion || '').toLowerCase();
-                      return alName.includes(q) || op.includes(q);
-                    })
-                    .length === 0 ? (
+                  {pagosFiltrados.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-6 text-center text-slate-400 italic">No hay pagos que coincidan con el filtro.</td>
+                      <td colSpan={15} className="p-6 text-center text-slate-400 italic">No hay pagos que coincidan con el filtro.</td>
                     </tr>
                   ) : (
-                    pagos
-                      .filter((p: any) => {
-                        if (pagoTabFiltro !== 'TODOS' && p.estado !== pagoTabFiltro) return false;
-                        if (!pagoBusqueda) return true;
-                        const q = pagoBusqueda.toLowerCase();
-                        const alName = `${p.alumno?.lastName} ${p.alumno?.firstName}`.toLowerCase();
-                        const op = (p.numeroOperacion || '').toLowerCase();
-                        return alName.includes(q) || op.includes(q);
-                      })
-                      .map((p: any) => (
-                        <tr key={p.id} className="hover:bg-slate-50 transition">
-                          <td className="p-3 font-bold text-slate-900 whitespace-nowrap">
-                            {p.alumno?.lastName}, {p.alumno?.firstName}
-                          </td>
-                          <td className="p-3 text-slate-700 font-medium">{p.concepto}</td>
-                          <td className="p-3 font-bold text-slate-900">S/. {p.monto.toFixed(2)}</td>
-                          <td className="p-3 font-mono font-bold text-purple-900">{p.numeroOperacion || '-'}</td>
-                          <td className="p-3">
-                            {p.voucherUrl ? (
-                              <button 
-                                type="button"
-                                onClick={() => setPreviewVoucher({
-                                  id: p.id,
-                                  url: p.voucherUrl,
-                                  alumno: `${p.alumno?.lastName}, ${p.alumno?.firstName}`,
-                                  concepto: p.concepto,
-                                  monto: p.monto,
-                                  op: p.numeroOperacion,
-                                  estado: p.estado
-                                })}
-                                className="text-blue-600 hover:text-blue-800 font-bold inline-flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 transition text-[11px]"
+                    pagosFiltrados.map((p: any) => (
+                      <tr key={p.id} className="hover:bg-slate-50 transition">
+                        <td className="p-3 font-bold text-slate-900 whitespace-nowrap">
+                          {p.alumno?.lastName}, {p.alumno?.firstName}
+                        </td>
+                        <td className="p-3 font-mono font-bold text-blue-900 text-[11px]">{p.alumno?.username}</td>
+                        <td className="p-3 text-slate-600 text-[11px]">
+                          {p.alumno?.matriculas?.[0]?.grado?.name || '-'} {p.alumno?.matriculas?.[0]?.seccion?.name ? `- ${p.alumno.matriculas[0].seccion.name}` : ''}
+                        </td>
+                        <td className="p-3 text-slate-700 font-medium">{p.concepto}</td>
+                        <td className="p-3 text-slate-600 font-medium">
+                          {p.periodoPago?.configuracionMensualidad?.concepto || p.periodoPago ? `${p.periodoPago.mes}/${p.periodoPago.anio}` : '-'}
+                        </td>
+                        <td className="p-3 font-bold text-slate-900">S/. {p.monto.toFixed(2)}</td>
+                        <td className="p-3 text-slate-600 font-medium text-[11px]">
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
+                            p.metodo === 'YAPE' ? 'bg-purple-100 text-purple-800' :
+                            p.metodo === 'PLIN' ? 'bg-blue-100 text-blue-800' :
+                            p.metodo === 'TRANSFERENCIA' ? 'bg-green-100 text-green-800' :
+                            'bg-slate-100 text-slate-800'
+                          }`}>
+                            {p.metodo}
+                          </span>
+                        </td>
+                        <td className="p-3 font-mono font-bold text-purple-900 text-[11px]">{p.numeroOperacion || '-'}</td>
+                        <td className="p-3">
+                          {p.voucherUrl ? (
+                            <button 
+                              type="button"
+                              onClick={() => setPreviewVoucher({
+                                id: p.id,
+                                url: p.voucherUrl,
+                                alumno: `${p.alumno?.lastName}, ${p.alumno?.firstName}`,
+                                concepto: p.concepto,
+                                monto: p.monto,
+                                op: p.numeroOperacion,
+                                estado: p.estado
+                              })}
+                              className="text-blue-600 hover:text-blue-800 font-bold inline-flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 transition text-[11px]"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Ver
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 italic text-[11px]">Sin comprobante</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-slate-500 text-[11px]">{new Date(p.fechaSubida).toLocaleDateString('es-PE')}</td>
+                        <td className="p-3 text-center">
+                          <span className={`px-2.5 py-1 rounded-full font-bold text-[10px] ${
+                            p.estado === 'APROBADO' ? 'bg-emerald-100 text-emerald-800' :
+                            p.estado === 'RECHAZADO' ? 'bg-rose-100 text-rose-800' :
+                            p.estado === 'PENDIENTE_VALIDACION' ? 'bg-blue-100 text-blue-900' :
+                            p.estado === 'VENCIDO' ? 'bg-amber-100 text-amber-900' :
+                            'bg-slate-100 text-slate-800'
+                          }`}>
+                            {p.estado.replace('_', ' ')}
+                          </span>
+                        </td>
+                        <td className="p-3 text-center text-[11px]">
+                          {p.aprobadoPor ? (
+                            <span className="text-slate-700">{p.aprobadoPor.firstName} {p.aprobadoPor.lastName}</span>
+                          ) : (
+                            <span className="text-slate-400 italic">-</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-center text-[11px] text-slate-500">
+                          {p.fechaAprob ? new Date(p.fechaAprob).toLocaleDateString('es-PE') : '-'}
+                        </td>
+                        <td className="p-3 text-center text-[11px]">
+                          {p.motivoRechazo ? (
+                            <span className="text-rose-700 max-w-[150px] truncate block" title={p.motivoRechazo}>{p.motivoRechazo}</span>
+                          ) : (
+                            <span className="text-slate-400 italic">-</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-center">
+                          {p.estado === 'PENDIENTE_VALIDACION' ? (
+                            <div className="flex justify-center items-center gap-1.5">
+                              <button
+                                onClick={() => handleAprobarPago(p.id)}
+                                className="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition"
+                                title="Aprobar Pago"
                               >
-                                <Eye className="w-3.5 h-3.5" />
-                                Ver Comprobante
+                                Aprobar
                               </button>
-                            ) : (
-                              <span className="text-slate-400 italic text-[11px]">Sin comprobante</span>
-                            )}
-                          </td>
-                          <td className="p-3 text-center">
-                            <span className={`px-2.5 py-1 rounded-full font-bold text-[10px] ${
-                              p.estado === 'APROBADO' ? 'bg-emerald-100 text-emerald-800' :
-                              p.estado === 'RECHAZADO' ? 'bg-rose-100 text-rose-800' :
-                              'bg-blue-100 text-blue-900'
-                            }`}>
-                              {p.estado}
-                            </span>
-                          </td>
-                          <td className="p-3 text-center">
-                            {p.estado === 'PENDIENTE' ? (
-                              <div className="flex justify-center items-center gap-1.5">
-                                <button
-                                  onClick={() => handleAprobarPago(p.id)}
-                                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition"
-                                  title="Aprobar Pago"
-                                >
-                                  Aprobar
-                                </button>
-                                <button
-                                  onClick={() => handleRechazarPago(p.id)}
-                                  className="bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition"
-                                  title="Rechazar Pago"
-                                >
-                                  Rechazar
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="text-slate-400 text-[11px] italic">Finalizado</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                              <button
+                                onClick={() => setShowRechazarModal({ pagoId: p.id, alumno: `${p.alumno?.lastName}, ${p.alumno?.firstName}`, concepto: p.concepto })}
+                                className="bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition"
+                                title="Rechazar Pago"
+                              >
+                                Rechazar
+                              </button>
+                            </div>
+                          ) : p.estado === 'PENDIENTE_PAGO' ? (
+                            <span className="text-blue-600 text-[11px] font-medium">Esperando comprobante</span>
+                          ) : p.estado === 'RECHAZADO' ? (
+                            <span className="text-rose-600 text-[11px] font-medium">Puede reenviar</span>
+                          ) : (
+                            <span className="text-slate-400 text-[11px] italic">Finalizado</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
             </div>
           </div>
+
+          {/* Modal de Rechazo con Motivo */}
+          {showRechazarModal && (
+            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+              <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-lg text-slate-900">Rechazar Comprobante</h3>
+                  <button onClick={() => setShowRechazarModal(null)} className="text-slate-400 hover:text-slate-600 text-xl">×</button>
+                </div>
+                <p className="text-sm text-slate-600">
+                  Alumno: <span className="font-bold">{showRechazarModal.alumno}</span><br />
+                  Concepto: <span className="font-bold">{showRechazarModal.concepto}</span>
+                </p>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Motivo del rechazo (obligatorio):</label>
+                  <textarea
+                    rows={3}
+                    className="w-full border border-slate-300 p-2.5 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                    placeholder="Ej. Comprobante ilegible, monto incorrecto, operación duplicada, fecha fuera de plazo..."
+                    value={rechazoMotivo}
+                    onChange={e => setRechazoMotivo(e.target.value)}
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    onClick={() => { setShowRechazarModal(null); setRechazoMotivo(''); }}
+                    className="px-4 py-2 rounded-xl text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={() => handleRechazarPagoConMotivo()}
+                    className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 transition"
+                    disabled={!rechazoMotivo.trim()}
+                  >
+                    Confirmar Rechazo
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal Vista Previa Voucher */}
+          {previewVoucher && (
+            <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+              <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-hidden">
+                <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold">{previewVoucher.alumno}</h4>
+                    <p className="text-xs text-slate-300">{previewVoucher.concepto} • S/. {previewVoucher.monto.toFixed(2)}</p>
+                  </div>
+                  <button onClick={() => setPreviewVoucher(null)} className="text-white hover:text-slate-300 text-xl">×</button>
+                </div>
+                <div className="p-4">
+                  <img src={previewVoucher.url} alt="Voucher" className="w-full max-h-[70vh] object-contain rounded-xl border border-slate-200" />
+                </div>
+                <div className="bg-slate-50 px-4 py-3 border-t border-slate-200 text-center text-xs text-slate-500">
+                  Estado: <span className={`font-bold ${previewVoucher.estado === 'APROBADO' ? 'text-emerald-700' : previewVoucher.estado === 'RECHAZADO' ? 'text-rose-700' : 'text-blue-700'}`}>
+                    {previewVoucher.estado.replace('_', ' ')}
+                  </span>
+                  {previewVoucher.op && <span className="ml-4">Operación: <span className="font-mono">{previewVoucher.op}</span></span>}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1088,18 +1325,8 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
                 Cerrar
               </button>
 
-              {previewVoucher.estado === 'PENDIENTE' && (
+              {previewVoucher.estado === 'PENDIENTE_VALIDACION' && (
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await handleRechazarPago(previewVoucher.id);
-                      setPreviewVoucher(null);
-                    }}
-                    className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs px-4 py-2 rounded-xl transition shadow"
-                  >
-                    Rechazar
-                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -1109,6 +1336,17 @@ export default function DirectorView({ data, user, activeTab, setActiveTab }: an
                     className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-xl transition shadow"
                   >
                     Aprobar Pago
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRechazarModal({ 
+                      pagoId: previewVoucher.id, 
+                      alumno: previewVoucher.alumno, 
+                      concepto: previewVoucher.concepto 
+                    })}
+                    className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs px-4 py-2 rounded-xl transition shadow"
+                  >
+                    Rechazar
                   </button>
                 </div>
               )}

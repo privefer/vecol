@@ -25,7 +25,8 @@ import {
   Trash2,
   Eye,
   X,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Loader2
 } from 'lucide-react';
 import { uploadTarea, registrarPago, sendMessage } from '../../app/actions';
 import BoletaOficial from '../boleta/BoletaOficial';
@@ -191,16 +192,28 @@ export default function AlumnoView({ data, user, activeTab, setActiveTab }: any)
     setVoucherFile(null);
   };
 
+  const [registrandoPago, setRegistrandoPago] = useState(false);
+
   const handleRegistrarPago = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pagoOp) return alert("Ingresa el número de operación del voucher de Yape.");
-    await registrarPago(pagoConcepto, parseFloat(pagoMonto), 'YAPE', pagoOp, pagoVoucher);
-    alert("Comprobante registrado. La Dirección lo verificará a la brevedad.");
-    setPagoOp('');
-    setPagoVoucher('');
-    setVoucherPreview(null);
-    setVoucherFile(null);
-    window.location.reload();
+    
+    setRegistrandoPago(true);
+    try {
+      const res = await registrarPago(pagoConcepto, parseFloat(pagoMonto), 'YAPE', pagoOp, pagoVoucher);
+      if (res?.error) {
+        alert(res.error);
+      } else {
+        alert("Comprobante registrado. La Dirección lo verificará a la brevedad.");
+        setPagoOp('');
+        setPagoVoucher('');
+        setVoucherPreview(null);
+        setVoucherFile(null);
+        window.location.reload();
+      }
+    } finally {
+      setRegistrandoPago(false);
+    }
   };
 
   // Métricas del Alumno para su Dashboard
@@ -233,7 +246,10 @@ export default function AlumnoView({ data, user, activeTab, setActiveTab }: any)
   const pagosList = data.misPagos || [];
   const ultimoPago = pagosList[0];
   const estadoPension = ultimoPago 
-    ? (ultimoPago.estado === 'APROBADO' ? 'Al día' : ultimoPago.estado === 'PENDIENTE' ? 'En verificación' : 'Pendiente')
+    ? (ultimoPago.estado === 'APROBADO' ? 'Al día' : 
+       ultimoPago.estado === 'PENDIENTE_VALIDACION' ? 'En verificación' :
+       ultimoPago.estado === 'RECHAZADO' ? 'Observado - Reenviar' :
+       ultimoPago.estado === 'VENCIDO' ? 'Vencido' : 'Pendiente')
     : 'Al día';
 
   return (
@@ -656,42 +672,62 @@ export default function AlumnoView({ data, user, activeTab, setActiveTab }: any)
                       p.concepto?.toLowerCase().includes(item.id) || 
                       p.concepto?.toLowerCase().includes(item.mesNombre.toLowerCase())
                     );
-                    const isAprobado = pagoRelacionado?.estado === 'APROBADO';
-                    const isPendiente = pagoRelacionado?.estado === 'PENDIENTE';
-                    const isRechazado = pagoRelacionado?.estado === 'RECHAZADO';
+                    const estado = pagoRelacionado?.estado || 'PENDIENTE_PAGO';
+                    const isAprobado = estado === 'APROBADO';
+                    const isPendienteValidacion = estado === 'PENDIENTE_VALIDACION';
+                    const isPendientePago = estado === 'PENDIENTE_PAGO';
+                    const isRechazado = estado === 'RECHAZADO';
+                    const isVencido = estado === 'VENCIDO';
+
+                    const getEstadoInfo = () => {
+                      if (isAprobado) return { 
+                        label: 'Pagado / Aprobado', 
+                        className: 'bg-emerald-100 text-emerald-800 border border-emerald-300',
+                        icon: <CheckCircle2 className="w-3 h-3 text-emerald-600" />,
+                        dotColor: 'bg-emerald-500'
+                      };
+                      if (isPendienteValidacion) return { 
+                        label: 'En Verificación', 
+                        className: 'bg-blue-100 text-blue-900 border border-blue-300',
+                        icon: <Clock className="w-3 h-3 text-blue-600" />,
+                        dotColor: 'bg-blue-500'
+                      };
+                      if (isRechazado) return { 
+                        label: 'Observado - Reenviar', 
+                        className: 'bg-rose-100 text-rose-800 border border-rose-300',
+                        icon: <AlertCircle className="w-3 h-3 text-rose-600" />,
+                        dotColor: 'bg-rose-500'
+                      };
+                      if (isVencido) return { 
+                        label: 'Vencido', 
+                        className: 'bg-amber-100 text-amber-900 border border-amber-300',
+                        icon: <AlertCircle className="w-3 h-3 text-amber-600" />,
+                        dotColor: 'bg-amber-500'
+                      };
+                      return { 
+                        label: 'Por Pagar', 
+                        className: 'bg-slate-100 text-slate-600 border border-slate-200',
+                        icon: <Clock className="w-3 h-3 text-slate-400" />,
+                        dotColor: 'bg-slate-300'
+                      };
+                    };
+
+                    const estadoInfo = getEstadoInfo();
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50 transition">
                         <td className="p-3 font-bold text-slate-900 flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full ${
-                            isAprobado ? 'bg-emerald-500' : isPendiente ? 'bg-blue-500' : isRechazado ? 'bg-rose-500' : 'bg-slate-300'
-                          }`} />
+                          <span className={`w-2 h-2 rounded-full ${estadoInfo.dotColor}`} />
                           {item.concepto}
                         </td>
                         <td className="p-3 font-semibold text-slate-800">
                           S/. {item.monto.toFixed(2)}
                         </td>
                         <td className="p-3 text-center">
-                          {isAprobado ? (
-                            <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[10px] px-2.5 py-1 rounded-full inline-flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              Pagado / Aprobado
-                            </span>
-                          ) : isPendiente ? (
-                            <span className="bg-blue-100 text-blue-900 border border-blue-300 font-bold text-[10px] px-2.5 py-1 rounded-full inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-blue-600" />
-                              En Verificación
-                            </span>
-                          ) : isRechazado ? (
-                            <span className="bg-rose-100 text-rose-800 border border-rose-300 font-bold text-[10px] px-2.5 py-1 rounded-full inline-flex items-center gap-1">
-                              <AlertCircle className="w-3 h-3 text-rose-600" />
-                              Observado
-                            </span>
-                          ) : (
-                            <span className="bg-slate-100 text-slate-600 border border-slate-200 font-bold text-[10px] px-2.5 py-1 rounded-full">
-                              Por Pagar
-                            </span>
-                          )}
+                          <span className={`${estadoInfo.className} font-bold text-[10px] px-2.5 py-1 rounded-full inline-flex items-center gap-1`}>
+                            {estadoInfo.icon}
+                            {estadoInfo.label}
+                          </span>
                         </td>
                         <td className="p-3 text-right">
                           {isAprobado ? (
@@ -712,7 +748,7 @@ export default function AlumnoView({ data, user, activeTab, setActiveTab }: any)
                               className="inline-flex items-center gap-1 text-[11px] font-bold bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg transition shadow-2xs"
                             >
                               <Upload className="w-3 h-3" />
-                              {isPendiente ? 'Reenviar Voucher' : 'Enviar Voucher'}
+                              {isPendienteValidacion || isRechazado ? 'Reenviar Voucher' : 'Enviar Voucher'}
                             </button>
                           )}
                         </td>
@@ -920,9 +956,17 @@ export default function AlumnoView({ data, user, activeTab, setActiveTab }: any)
 
               <button
                 type="submit"
-                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-3 rounded-xl transition shadow"
+                disabled={registrandoPago}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-3 rounded-xl transition shadow disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
-                Registrar Comprobante
+                {registrandoPago ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Registrando...
+                  </>
+                ) : (
+                  'Registrar Comprobante'
+                )}
               </button>
             </form>
           </div>
@@ -940,48 +984,65 @@ export default function AlumnoView({ data, user, activeTab, setActiveTab }: any)
                     <th className="p-3">N° OPERACIÓN</th>
                     <th className="p-3 text-center">COMPROBANTE</th>
                     <th className="p-3 text-center">ESTADO</th>
-                    <th className="p-3">FECHA</th>
+                    <th className="p-3">FECHA ENVÍO</th>
+                    <th className="p-3">FECHA APROB.</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {(data.misPagos || []).length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-4 text-center text-slate-400 italic">No hay pagos registrados.</td>
+                      <td colSpan={8} className="p-4 text-center text-slate-400 italic">No hay pagos registrados.</td>
                     </tr>
                   ) : (
-                    (data.misPagos || []).map((p: any) => (
-                      <tr key={p.id} className="hover:bg-slate-50">
-                        <td className="p-3 font-bold text-slate-900">{p.concepto}</td>
-                        <td className="p-3 font-semibold text-slate-900">S/. {p.monto.toFixed(2)}</td>
-                        <td className="p-3 font-medium text-slate-600">{p.metodo}</td>
-                        <td className="p-3 font-mono font-bold text-slate-800">{p.numeroOperacion || '-'}</td>
-                        <td className="p-3 text-center">
-                          {p.voucherUrl ? (
-                            <button
-                              type="button"
-                              onClick={() => setModalVoucherUrl(p.voucherUrl)}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 transition"
-                              title="Ver foto del voucher"
-                            >
-                              <Eye className="w-3 h-3" />
-                              Ver Foto
-                            </button>
-                          ) : (
-                            <span className="text-slate-400 text-[10px] italic">Sin foto</span>
-                          )}
-                        </td>
-                        <td className="p-3 text-center">
-                          <span className={`px-2.5 py-1 rounded-full font-bold text-[10px] ${
-                            p.estado === 'APROBADO' ? 'bg-emerald-100 text-emerald-800' :
-                            p.estado === 'RECHAZADO' ? 'bg-rose-100 text-rose-800' :
-                            'bg-blue-100 text-blue-900'
-                          }`}>
-                            {p.estado}
-                          </span>
-                        </td>
-                        <td className="p-3 text-slate-500">{new Date(p.fechaSubida).toLocaleDateString('es-PE')}</td>
-                      </tr>
-                    ))
+                    (data.misPagos || []).map((p: any) => {
+                      const estado = p.estado;
+                      const estadoClass = estado === 'APROBADO' ? 'bg-emerald-100 text-emerald-800' :
+                                        estado === 'PENDIENTE_VALIDACION' ? 'bg-blue-100 text-blue-900' :
+                                        estado === 'RECHAZADO' ? 'bg-rose-100 text-rose-800' :
+                                        estado === 'VENCIDO' ? 'bg-amber-100 text-amber-900' :
+                                        'bg-slate-100 text-slate-800';
+                      const estadoLabel = estado.replace('_', ' ');
+                      
+                      return (
+                        <tr key={p.id} className="hover:bg-slate-50">
+                          <td className="p-3 font-bold text-slate-900">{p.concepto}</td>
+                          <td className="p-3 font-semibold text-slate-900">S/. {p.monto.toFixed(2)}</td>
+                          <td className="p-3 font-medium text-slate-600">
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
+                              p.metodo === 'YAPE' ? 'bg-purple-100 text-purple-800' :
+                              p.metodo === 'PLIN' ? 'bg-blue-100 text-blue-800' :
+                              p.metodo === 'TRANSFERENCIA' ? 'bg-green-100 text-green-800' :
+                              'bg-slate-100 text-slate-800'
+                            }`}>
+                              {p.metodo}
+                            </span>
+                          </td>
+                          <td className="p-3 font-mono font-bold text-slate-800">{p.numeroOperacion || '-'}</td>
+                          <td className="p-3 text-center">
+                            {p.voucherUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => setModalVoucherUrl(p.voucherUrl)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 transition"
+                                title="Ver foto del voucher"
+                              >
+                                <Eye className="w-3 h-3" />
+                                Ver
+                              </button>
+                            ) : (
+                              <span className="text-slate-400 text-[10px] italic">Sin foto</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-center">
+                            <span className={`px-2.5 py-1 rounded-full font-bold text-[10px] ${estadoClass}`}>
+                              {estadoLabel}
+                            </span>
+                          </td>
+                          <td className="p-3 text-slate-500">{new Date(p.fechaSubida).toLocaleDateString('es-PE')}</td>
+                          <td className="p-3 text-slate-500">{p.fechaAprob ? new Date(p.fechaAprob).toLocaleDateString('es-PE') : '-'}</td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

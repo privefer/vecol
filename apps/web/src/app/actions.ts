@@ -407,68 +407,6 @@ export async function calificarEntrega(
 }
 
 /**
- * Registrar pago de pensión o trámite (Exclusivo para ALUMNO)
- */
-export async function registrarPago(
-  concepto: string, 
-  monto: number, 
-  metodo: string, 
-  numeroOperacion: string, 
-  voucherUrl: string
-) {
-  try {
-    const user = await requireRoles(['ALUMNO']);
-
-    const numMonto = parseFloat(String(monto));
-    if (isNaN(numMonto) || numMonto <= 0) {
-      return { error: 'El monto ingresado debe ser mayor a 0.' };
-    }
-
-    await prisma.pago.create({
-      data: {
-        alumnoId: user.id,
-        concepto: concepto || 'Pensión Escolar',
-        monto: numMonto,
-        metodo: metodo || 'YAPE',
-        numeroOperacion: numeroOperacion || null,
-        voucherUrl: voucherUrl || null,
-        estado: 'PENDIENTE'
-      }
-    });
-    return { success: true };
-  } catch (err: any) {
-    return { error: err.message || 'Error al registrar pago.' };
-  }
-}
-
-/**
- * Gestionar aprobación o rechazo de pago (Exclusivo para DIRECTOR)
- */
-export async function gestionarPago(
-  pagoId: string, 
-  estado: 'APROBADO' | 'RECHAZADO'
-) {
-  try {
-    await requireRoles(['DIRECTOR']);
-
-    if (estado !== 'APROBADO' && estado !== 'RECHAZADO') {
-      return { error: 'Estado de pago no reconocido.' };
-    }
-
-    await prisma.pago.update({
-      where: { id: pagoId },
-      data: {
-        estado,
-        fechaAprob: estado === 'APROBADO' ? new Date() : null
-      }
-    });
-    return { success: true };
-  } catch (err: any) {
-    return { error: err.message || 'Error al gestionar pago.' };
-  }
-}
-
-/**
  * Enviar mensaje entre miembros de la comunidad escolar
  */
 export async function sendMessage(receiverId: string, content: string) {
@@ -587,5 +525,723 @@ export async function toggleAutorizarTodasBoletas(periodoId: string, autorizado:
     return { success: true };
   } catch (err: any) {
     return { error: err.message || 'Error al actualizar autorización general.' };
+  }
+}
+
+// ============================================
+// NUEVAS FUNCIONES PARA MÓDULO DE PAGOS PROFESIONALIZADO
+// ============================================
+
+const ALLOWED_PAGO_ESTADOS = ['PENDIENTE_PAGO', 'PENDIENTE_VALIDACION', 'APROBADO', 'RECHAZADO', 'VENCIDO'] as const;
+const ALLOWED_PAGO_METODOS = ['YAPE', 'PLIN', 'TRANSFERENCIA', 'EFECTIVO'] as const;
+
+/**
+ * Generar código de verificación único para evitar doble contabilización
+ */
+function generarCodigoVerificacion(alumnoId: string, concepto: string, numeroOperacion: string): string {
+  const crypto = require('crypto');
+  const data = `${alumnoId}-${concepto}-${numeroOperacion}-${Date.now()}`;
+  return crypto.createHash('sha256').update(data).digest('hex').substring(0, 32);
+}
+
+/**
+ * Registrar pago de pensión por parte del alumno (con validación de duplicados)
+ */
+export async function registrarPago(
+  concepto: string, 
+  monto: number, 
+  metodo: string, 
+  numeroOperacion: string, 
+  voucherUrl: string
+) {
+  try {
+    const user = await requireRoles(['ALUMNO']);
+
+    const numMonto = parseFloat(String(monto));
+    if (isNaN(numMonto) || numMonto <= 0) {
+      return { error: 'El monto ingresado debe ser mayor a 0.' };
+    }
+
+    if (!ALLOWED_PAGO_METODOS.includes(metodo as any)) {
+      return { error: 'Método de pago no válido.' };
+    }
+
+    // Buscar el PeriodoPago correspondiente al concepto
+    let mes = 3, anio = 2026;
+    if (concepto.toLowerCase().includes('marzo')) { mes = 3; anio = 2026; }
+    else if (concepto.toLowerCase().includes('abril')) { mes = 4; anio = 2026; }
+    else if (concepto.toLowerCase().includes('mayo')) { mes = 5; anio = 2026; }
+    else if (concepto.toLowerCase().includes('junio')) { mes = 6; anio = 2026; }
+    else if (concepto.toLowerCase().includes('julio')) { mes = 7; anio = 2026; }
+    else if (concepto.toLowerCase().includes('agosto')) { mes = 8; anio = 2026; }
+    else if (concepto.toLowerCase().includes('setiembre') || concepto.toLowerCase().includes('septiembre')) { mes = 9; anio = 2026; }
+    else if (concepto.toLowerCase().includes('octubre')) { mes = 10; anio = 2026; }
+    else if (concepto.toLowerCase().includes('noviembre')) { mes = 11; anio = 2026; }
+    else if (concepto.toLowerCase().includes('diciembre')) { mes = 12; anio = 2026; }
+    else if (concepto.toLowerCase().includes('matrícula') || concepto.toLowerCase().includes('matricula')) { mes = 1; anio = 2026; }
+
+    const periodoPago = await prisma.periodoPago.findFirst({
+      where: { colegioId: user.colegioId, mes, anio }
+    });
+
+    // Verificar duplicado por código de verificación
+    const codigoVerificacion = generarCodigoVerificacion(user.id, concepto, numeroOperacion);
+    const pagoExistente = await prisma.pago.findFirst({
+      where: { 
+        codigoVerificacion,
+        estado: { in: ['APROBADO', 'PENDIENTE_VALIDACION'] }
+      }
+    });
+
+    if (pagoExistente) {
+      return { error: 'Ya existe un pago aprobado o en validación para esta operación. No se puede duplicar.' };
+    }
+
+    // Verificar si ya hay un pago pendiente para el mismo concepto y alumno
+    const pagoPendiente = await prisma.pago.findFirst({
+      where: {
+        alumnoId: user.id,
+        concepto,
+        estado: { in: ['PENDIENTE_PAGO', 'PENDIENTE_VALIDACION'] }
+      }
+    });
+
+    let pago;
+    if (pagoPendiente) {
+      // Actualizar el pago pendiente existente (reenviar voucher)
+      pago = await prisma.pago.update({
+        where: { id: pagoPendiente.id },
+        data: {
+          numeroOperacion,
+          voucherUrl: voucherUrl || null,
+          estado: 'PENDIENTE_VALIDACION',
+          codigoVerificacion,
+          fechaVencimiento: periodoPago ? await prisma.configuracionMensualidad.findUnique({
+            where: { id: periodoPago.configuracionMensualidadId }
+          }).then(c => c?.fechaLimitePago) : null
+        }
+      });
+
+      await prisma.historialPago.create({
+        data: {
+          pagoId: pago.id,
+          usuarioId: user.id,
+          accion: 'REENVIADO',
+          estadoAnterior: pagoPendiente.estado,
+          estadoNuevo: 'PENDIENTE_VALIDACION',
+          descripcion: `Comprobante reenviado para validación: ${concepto}`
+        }
+      });
+    } else {
+      // Crear nuevo pago
+      pago = await prisma.pago.create({
+        data: {
+          alumnoId: user.id,
+          periodoPagoId: periodoPago?.id || null,
+          concepto: concepto || 'Pensión Escolar',
+          monto: numMonto,
+          metodo: metodo || 'YAPE',
+          numeroOperacion: numeroOperacion || null,
+          voucherUrl: voucherUrl || null,
+          estado: 'PENDIENTE_VALIDACION',
+          codigoVerificacion,
+          fechaVencimiento: periodoPago ? await prisma.configuracionMensualidad.findUnique({
+            where: { id: periodoPago.configuracionMensualidadId }
+          }).then(c => c?.fechaLimitePago) : null
+        }
+      });
+
+      await prisma.historialPago.create({
+        data: {
+          pagoId: pago.id,
+          usuarioId: user.id,
+          accion: 'CREADO',
+          estadoAnterior: null,
+          estadoNuevo: 'PENDIENTE_VALIDACION',
+          descripcion: `Comprobante registrado para validación: ${concepto}`
+        }
+      });
+    }
+
+    return { success: true, pagoId: pago.id };
+  } catch (err: any) {
+    return { error: err.message || 'Error al registrar pago.' };
+  }
+}
+
+/**
+ * Aprobar pago por Director (con auditoría completa)
+ */
+export async function aprobarPago(pagoId: string) {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    const pago = await prisma.pago.findUnique({
+      where: { id: pagoId },
+      include: { alumno: true, periodoPago: true }
+    });
+
+    if (!pago) {
+      return { error: 'Pago no encontrado.' };
+    }
+
+    if (pago.estado === 'APROBADO') {
+      return { error: 'Este pago ya fue aprobado anteriormente.' };
+    }
+
+    if (pago.estado === 'RECHAZADO') {
+      return { error: 'No se puede aprobar un pago rechazado. El alumno debe reenviar el comprobante.' };
+    }
+
+    const estadoAnterior = pago.estado;
+
+    await prisma.$transaction(async (tx) => {
+      // Actualizar pago
+      await tx.pago.update({
+        where: { id: pagoId },
+        data: {
+          estado: 'APROBADO',
+          aprobadoPorId: user.id,
+          fechaAprob: new Date(),
+        }
+      });
+
+      // Crear historial
+      await tx.historialPago.create({
+        data: {
+          pagoId,
+          usuarioId: user.id,
+          accion: 'APROBADO',
+          estadoAnterior,
+          estadoNuevo: 'APROBADO',
+          descripcion: `Pago aprobado por ${user.firstName} ${user.lastName} (Director)`
+        }
+      });
+    });
+
+    return { success: true };
+  } catch (err: any) {
+    return { error: err.message || 'Error al aprobar pago.' };
+  }
+}
+
+/**
+ * Rechazar pago por Director (con motivo y notificación)
+ */
+export async function rechazarPago(pagoId: string, motivo: string) {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    if (!motivo || motivo.trim().length < 3) {
+      return { error: 'El motivo de rechazo es obligatorio (mínimo 3 caracteres).' };
+    }
+
+    const pago = await prisma.pago.findUnique({
+      where: { id: pagoId },
+      include: { alumno: true, periodoPago: true }
+    });
+
+    if (!pago) {
+      return { error: 'Pago no encontrado.' };
+    }
+
+    if (pago.estado === 'APROBADO') {
+      return { error: 'No se puede rechazar un pago ya aprobado.' };
+    }
+
+    const estadoAnterior = pago.estado;
+
+    await prisma.$transaction(async (tx) => {
+      // Actualizar pago
+      await tx.pago.update({
+        where: { id: pagoId },
+        data: {
+          estado: 'RECHAZADO',
+          rechazadoPorId: user.id,
+          fechaRechazo: new Date(),
+          motivoRechazo: motivo.trim(),
+        }
+      });
+
+      // Crear historial
+      await tx.historialPago.create({
+        data: {
+          pagoId,
+          usuarioId: user.id,
+          accion: 'RECHAZADO',
+          estadoAnterior,
+          estadoNuevo: 'RECHAZADO',
+          descripcion: `Pago rechazado por ${user.firstName} ${user.lastName} (Director): ${motivo.trim()}`
+        }
+      });
+    });
+
+    // TODO: Enviar notificación al alumno (se puede implementar con Mensaje o email)
+    // Por ahora el alumno verá el estado RECHAZADO y el motivo en su panel
+
+    return { success: true };
+  } catch (err: any) {
+    return { error: err.message || 'Error al rechazar pago.' };
+  }
+}
+
+/**
+ * Obtener lista de pagos para el panel de Director (con filtros y detalles)
+ */
+export async function obtenerPagosDirector(filtros?: {
+  estado?: string;
+  mes?: number;
+  anio?: number;
+  busqueda?: string;
+}) {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    const where: any = {
+      alumno: { colegioId: user.colegioId }
+    };
+
+    if (filtros?.estado && filtros.estado !== 'TODOS') {
+      where.estado = filtros.estado;
+    }
+
+    if (filtros?.mes && filtros?.anio) {
+      where.periodoPago = { mes: filtros.mes, anio: filtros.anio };
+    }
+
+    if (filtros?.busqueda) {
+      const q = filtros.busqueda.toLowerCase();
+      where.OR = [
+        { alumno: { firstName: { contains: q, mode: 'insensitive' } } },
+        { alumno: { lastName: { contains: q, mode: 'insensitive' } } },
+        { numeroOperacion: { contains: q, mode: 'insensitive' } },
+        { concepto: { contains: q, mode: 'insensitive' } }
+      ];
+    }
+
+    const pagos = await prisma.pago.findMany({
+      where,
+      orderBy: { fechaSubida: 'desc' },
+      include: {
+        alumno: {
+          include: {
+            matriculas: {
+              where: { periodoId: (await prisma.periodo.findFirst({ where: { colegioId: user.colegioId, active: true } }))?.id },
+              include: { grado: true, seccion: true }
+            }
+          }
+        },
+        periodoPago: {
+          include: { configuracionMensualidad: true }
+        },
+        aprobadoPor: { select: { firstName: true, lastName: true } },
+        rechazadoPor: { select: { firstName: true, lastName: true } },
+        historial: {
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+          include: { usuario: { select: { firstName: true, lastName: true, role: true } } }
+        }
+      }
+    });
+
+    return { success: true, pagos };
+  } catch (err: any) {
+    return { error: err.message || 'Error al obtener pagos.' };
+  }
+}
+
+/**
+ * Obtener configuraciones de mensualidad para el Director
+ */
+export async function obtenerConfiguracionesMensualidad() {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    const configs = await prisma.configuracionMensualidad.findMany({
+      where: { colegioId: user.colegioId },
+      orderBy: [{ anio: 'desc' }, { mes: 'asc' }],
+      include: {
+        periodosPago: {
+          include: {
+            pagos: {
+              select: { estado: true }
+            }
+          }
+        }
+      }
+    });
+
+    return { success: true, configs };
+  } catch (err: any) {
+    return { error: err.message || 'Error al obtener configuraciones.' };
+  }
+}
+
+/**
+ * Crear/actualizar configuración de mensualidad (Director)
+ */
+export async function guardarConfiguracionMensualidad(data: {
+  mes: number;
+  anio: number;
+  concepto: string;
+  monto: number;
+  fechaVencimiento: string; // ISO string
+  activo?: boolean;
+}) {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    const fechaVenc = new Date(data.fechaVencimiento);
+    const fechaLimite = new Date(fechaVenc); // Día 5 inclusive
+
+    const config = await prisma.configuracionMensualidad.upsert({
+      where: {
+        colegioId_mes_anio: {
+          colegioId: user.colegioId,
+          mes: data.mes,
+          anio: data.anio
+        }
+      },
+      update: {
+        concepto: data.concepto,
+        monto: data.monto,
+        fechaVencimiento: fechaVenc,
+        fechaLimitePago: fechaLimite,
+        activo: data.activo ?? true
+      },
+      create: {
+        colegioId: user.colegioId,
+        mes: data.mes,
+        anio: data.anio,
+        concepto: data.concepto,
+        monto: data.monto,
+        fechaVencimiento: fechaVenc,
+        fechaLimitePago: fechaLimite,
+        activo: data.activo ?? true
+      }
+    });
+
+    // Sincronizar PeriodoPago
+    await prisma.periodoPago.upsert({
+      where: {
+        colegioId_mes_anio: {
+          colegioId: user.colegioId,
+          mes: data.mes,
+          anio: data.anio
+        }
+      },
+      update: {
+        configuracionMensualidadId: config.id
+      },
+      create: {
+        colegioId: user.colegioId,
+        configuracionMensualidadId: config.id,
+        mes: data.mes,
+        anio: data.anio,
+        estado: 'ABIERTO'
+      }
+    });
+
+    return { success: true, config };
+  } catch (err: any) {
+    return { error: err.message || 'Error al guardar configuración.' };
+  }
+}
+
+/**
+ * Obtener pagos del alumno con estado detallado
+ */
+export async function obtenerMisPagos() {
+  try {
+    const user = await requireRoles(['ALUMNO']);
+
+    const pagos = await prisma.pago.findMany({
+      where: { alumnoId: user.id },
+      orderBy: { fechaSubida: 'desc' },
+      include: {
+        periodoPago: {
+          include: { configuracionMensualidad: true }
+        },
+        historial: {
+          orderBy: { createdAt: 'desc' },
+          include: { usuario: { select: { firstName: true, lastName: true, role: true } } }
+        }
+      }
+    });
+
+    return { success: true, pagos };
+  } catch (err: any) {
+    return { error: err.message || 'Error al obtener pagos.' };
+  }
+}
+
+/**
+ * Proceso automático de suspensión (ejecutar día 6 de cada mes)
+ * Verifica pagos del mes anterior y suspende alumnos sin pago aprobado
+ */
+export async function procesarSuspensionAutomatica() {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    // Obtener zona horaria America/Lima
+    const ahora = new Date();
+    const limaTime = new Date(ahora.toLocaleString("en-US", { timeZone: "America/Lima" }));
+    
+    // Procesar el mes anterior (ej: si hoy es 6 de abril, procesar marzo)
+    const mesProcesar = limaTime.getMonth(); // 0-indexed, marzo = 2
+    const anioProcesar = limaTime.getFullYear();
+    
+    // Si es enero, procesar diciembre del año anterior
+    const mesAnterior = mesProcesar === 0 ? 12 : mesProcesar;
+    const anioAnterior = mesProcesar === 0 ? anioProcesar - 1 : anioProcesar;
+
+    console.log(`[Suspensión Auto] Procesando ${mesAnterior}/${anioAnterior} desde ${limaTime.toISOString()}`);
+
+    const periodoPago = await prisma.periodoPago.findFirst({
+      where: { 
+        colegioId: user.colegioId, 
+        mes: mesAnterior, 
+        anio: anioAnterior 
+      },
+      include: { configuracionMensualidad: true }
+    });
+
+    if (!periodoPago || !periodoPago.configuracionMensualidad?.activo) {
+      return { success: true, message: 'No hay período de pago activo para este mes', procesados: 0 };
+    }
+
+    // Obtener todos los alumnos del colegio (solo rol ALUMNO)
+    const alumnos = await prisma.user.findMany({
+      where: { role: 'ALUMNO', colegioId: user.colegioId },
+      include: { matriculas: { where: { periodoId: (await prisma.periodo.findFirst({ where: { colegioId: user.colegioId, active: true } }))?.id } } }
+    });
+
+    let suspendidos = 0;
+    let yaSuspendidos = 0;
+    let conPagoAprobado = 0;
+    let conPagoPendiente = 0;
+
+    for (const alumno of alumnos) {
+      // Verificar si ya está suspendido para este período
+      const suspensionExistente = await prisma.suspensionAlumno.findUnique({
+        where: {
+          alumnoId_periodoPagoId: {
+            alumnoId: alumno.id,
+            periodoPagoId: periodoPago.id
+          }
+        }
+      });
+
+      if (suspensionExistente?.activa) {
+        yaSuspendidos++;
+        continue;
+      }
+
+      // Buscar pago aprobado para este período
+      const pagoAprobado = await prisma.pago.findFirst({
+        where: {
+          alumnoId: alumno.id,
+          periodoPagoId: periodoPago.id,
+          estado: 'APROBADO'
+        }
+      });
+
+      if (pagoAprobado) {
+        conPagoAprobado++;
+        continue; // Tiene pago aprobado, no suspender
+      }
+
+      // Buscar pago pendiente de validación
+      const pagoPendienteValidacion = await prisma.pago.findFirst({
+        where: {
+          alumnoId: alumno.id,
+          periodoPagoId: periodoPago.id,
+          estado: 'PENDIENTE_VALIDACION'
+        }
+      });
+
+      if (pagoPendienteValidacion) {
+        conPagoPendiente++;
+        // No suspender aún, tiene comprobante en validación
+        continue;
+      }
+
+      // No tiene pago válido -> SUSPENDER
+      await prisma.$transaction(async (tx) => {
+        await tx.suspensionAlumno.create({
+          data: {
+            alumnoId: alumno.id,
+            periodoPagoId: periodoPago.id,
+            motivo: `Pago no aprobado para ${periodoPago.configuracionMensualidad?.concepto || `mes ${mesAnterior}/${anioAnterior}`}`,
+            activa: true
+          }
+        });
+
+        await tx.historialPago.create({
+          data: {
+            pagoId: `suspension-${alumno.id}-${periodoPago.id}`,
+            usuarioId: alumno.id,
+            accion: 'SUSPENDIDO',
+            estadoAnterior: 'SIN_PAGO',
+            estadoNuevo: 'SUSPENDIDO',
+            descripcion: `Suspensión automática por falta de pago: ${periodoPago.configuracionMensualidad?.concepto || `mes ${mesAnterior}/${anioAnterior}`}`
+          }
+        });
+      });
+
+      suspendidos++;
+    }
+
+    return { 
+      success: true, 
+      message: `Proceso completado para ${mesAnterior}/${anioAnterior}`,
+      suspendidos,
+      yaSuspendidos,
+      conPagoAprobado,
+      conPagoPendiente,
+      totalAlumnos: alumnos.length
+    };
+  } catch (err: any) {
+    console.error('[Suspensión Auto] Error:', err);
+    return { error: err.message || 'Error en suspensión automática.' };
+  }
+}
+
+/**
+ * Reactivar alumno manualmente (Director)
+ */
+export async function reactivarAlumno(alumnoId: string, periodoPagoId: string) {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    const suspension = await prisma.suspensionAlumno.findUnique({
+      where: {
+        alumnoId_periodoPagoId: { alumnoId, periodoPagoId }
+      }
+    });
+
+    if (!suspension || !suspension.activa) {
+      return { error: 'El alumno no está suspendido para este período.' };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.suspensionAlumno.update({
+        where: { id: suspension.id },
+        data: {
+          activa: false,
+          fechaReactivacion: new Date(),
+          reactivadoPorId: user.id
+        }
+      });
+
+      await tx.historialPago.create({
+        data: {
+          pagoId: `reactivacion-${alumnoId}-${periodoPagoId}`,
+          usuarioId: user.id,
+          accion: 'REACTIVADO',
+          estadoAnterior: 'SUSPENDIDO',
+          estadoNuevo: 'ACTIVO',
+          descripcion: `Reactivación manual por ${user.firstName} ${user.lastName} (Director)`
+        }
+      });
+    });
+
+    return { success: true };
+  } catch (err: any) {
+    return { error: err.message || 'Error al reactivar alumno.' };
+  }
+}
+
+/**
+ * Obtener alumnos suspendidos
+ */
+export async function obtenerAlumnosSuspendidos(mes?: number, anio?: number) {
+  try {
+    const user = await requireRoles(['DIRECTOR']);
+
+    const where: any = {
+      alumno: { colegioId: user.colegioId },
+      activa: true
+    };
+
+    if (mes && anio) {
+      where.periodoPago = { mes, anio };
+    }
+
+    const suspensiones = await prisma.suspensionAlumno.findMany({
+      where,
+      orderBy: { fechaSuspension: 'desc' },
+      include: {
+        alumno: {
+          include: { matriculas: { include: { grado: true, seccion: true } } }
+        },
+        periodoPago: {
+          include: { configuracionMensualidad: true }
+        },
+        reactivadoPor: { select: { firstName: true, lastName: true } }
+      }
+    });
+
+    return { success: true, suspensiones };
+  } catch (err: any) {
+    return { error: err.message || 'Error al obtener suspensiones.' };
+  }
+}
+
+/**
+ * Obtener historial completo de un pago
+ */
+export async function obtenerHistorialPago(pagoId: string) {
+  try {
+    await requireAuth();
+
+    const historial = await prisma.historialPago.findMany({
+      where: { pagoId },
+      orderBy: { createdAt: 'desc' },
+      include: { usuario: { select: { firstName: true, lastName: true, role: true } } }
+    });
+
+    return { success: true, historial };
+  } catch (err: any) {
+    return { error: err.message || 'Error al obtener historial.' };
+  }
+}
+
+/**
+ * Verificar estado de pago de un alumno para un período específico
+ */
+export async function verificarEstadoPagoAlumno(alumnoId: string, mes: number, anio: number) {
+  try {
+    await requireAuth();
+
+    const periodoPago = await prisma.periodoPago.findFirst({
+      where: { mes, anio },
+      include: { configuracionMensualidad: true }
+    });
+
+    if (!periodoPago) {
+      return { success: true, estado: 'SIN_PERIODO', mensaje: 'No hay período configurado para este mes' };
+    }
+
+    const pago = await prisma.pago.findFirst({
+      where: { alumnoId, periodoPagoId: periodoPago.id },
+      orderBy: { fechaSubida: 'desc' }
+    });
+
+    const suspension = await prisma.suspensionAlumno.findUnique({
+      where: { alumnoId_periodoPagoId: { alumnoId, periodoPagoId: periodoPago.id } }
+    });
+
+    if (suspension?.activa) {
+      return { success: true, estado: 'SUSPENDIDO', pago, suspension, periodoPago };
+    }
+
+    if (!pago) {
+      return { success: true, estado: 'PENDIENTE_PAGO', pago: null, periodoPago };
+    }
+
+    return { success: true, estado: pago.estado, pago, suspension, periodoPago };
+  } catch (err: any) {
+    return { error: err.message || 'Error al verificar estado de pago.' };
   }
 }

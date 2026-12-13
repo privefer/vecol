@@ -21,17 +21,19 @@ model Colegio {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  usuarios    User[]
-  periodos    Periodo[]
-  grados      Grado[]
-  comunicados Comunicado[]
+  usuarios             User[]
+  periodos             Periodo[]
+  grados               Grado[]
+  comunicados          Comunicado[]
+  configuracionesPago  ConfiguracionMensualidad[]
+  periodosPago         PeriodoPago[]
 }
 
 model User {
   id        String   @id @default(uuid())
   username  String
   password  String   
-  role      String   // DIRECTOR, DOCENTE, ALUMNO
+  role      String   // DIRECTOR, DOCENTE, ALUMNO, AUXILIAR
   firstName String
   lastName  String
   createdAt DateTime @default(now())
@@ -40,14 +42,19 @@ model User {
   colegioId String
   colegio   Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
 
-  matriculas Matricula[]
-  entregas   Entrega[]
-  tramites   Tramite[]
-  pagos      Pago[]
-  cursosDictados CursoDocente[]
-  comunicados Comunicado[]
-  mensajesEnviados Mensaje[] @relation("MensajesEnviados")
-  mensajesRecibidos Mensaje[] @relation("MensajesRecibidos")
+  matriculas         Matricula[]
+  entregas           Entrega[]
+  tramites           Tramite[]
+  pagos              Pago[]
+  pagosAprobados     Pago[]        @relation("PagosAprobados")
+  pagosRechazados    Pago[]        @relation("PagosRechazados")
+  cursosDictados     CursoDocente[]
+  comunicados        Comunicado[]
+  mensajesEnviados   Mensaje[]     @relation("MensajesEnviados")
+  mensajesRecibidos  Mensaje[]     @relation("MensajesRecibidos")
+  historialPagos     HistorialPago[]
+  suspensiones       SuspensionAlumno[]
+  reactivaciones     SuspensionAlumno[] @relation("Reactivaciones")
 
   @@unique([username, colegioId])
 }
@@ -73,7 +80,7 @@ model Bimestre {
   periodoId String
   periodo   Periodo  @relation(fields: [periodoId], references: [id], onDelete: Cascade)
   autorizado Boolean  @default(false)
-  
+   
   registrosNotas RegistroNotas[]
 
   @@unique([number, periodoId])
@@ -165,7 +172,7 @@ model RegistroNotas {
   curso       Curso    @relation(fields: [cursoId], references: [id], onDelete: Restrict)
   bimestreId  String
   bimestre    Bimestre @relation(fields: [bimestreId], references: [id], onDelete: Restrict)
-  
+   
   cuaderno        Float?
   tareas          Float?
   participacion   Float?
@@ -218,18 +225,119 @@ model Tramite {
   updatedAt   DateTime      @updatedAt
 }
 
+// ============================================
+// NUEVOS MODELOS PARA MÓDULO DE PAGOS PROFESIONALIZADO
+// ============================================
+
+model ConfiguracionMensualidad {
+  id              String   @id @default(uuid())
+  colegioId       String
+  colegio         Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  mes             Int      // 1-12
+  anio            Int
+  concepto        String   // "Pensión Marzo 2026"
+  monto           Float
+  fechaVencimiento DateTime // Día 5 del mes a las 23:59:59
+  fechaLimitePago DateTime // Día 5 inclusive
+  activo          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  periodosPago PeriodoPago[]
+
+  @@unique([colegioId, mes, anio])
+}
+
+model PeriodoPago {
+  id                     String   @id @default(uuid())
+  colegioId              String
+  colegio                Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  configuracionMensualidadId String
+  configuracionMensualidad ConfiguracionMensualidad @relation(fields: [configuracionMensualidadId], references: [id], onDelete: Cascade)
+  mes                    Int
+  anio                   Int
+  estado                 String   @default("ABIERTO") // ABIERTO, CERRADO, PROCESANDO_SUSPENSION
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  pagos       Pago[]
+  suspensiones SuspensionAlumno[]
+
+  @@unique([colegioId, mes, anio])
+}
+
 model Pago {
   id              String    @id @default(uuid())
   alumnoId        String
   alumno          User      @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  
+  // Referencia al período de pago (mes/año)
+  periodoPagoId   String?
+  periodoPago     PeriodoPago? @relation(fields: [periodoPagoId], references: [id], onDelete: SetNull)
+  
   monto           Float
-  concepto        String    // "Matrícula 2026", "Pensión Marzo", "Pensión Abril", etc.
-  metodo          String    @default("YAPE") // YAPE, PLIN, TRANSFERENCIA
+  concepto        String    // "Matrícula 2026", "Pensión Marzo 2026", etc.
+  metodo          String    @default("YAPE") // YAPE, PLIN, TRANSFERENCIA, EFECTIVO
   numeroOperacion String?
   voucherUrl      String?   
-  estado          String    @default("PENDIENTE") // PENDIENTE, APROBADO, RECHAZADO
-  fechaSubida     DateTime  @default(now())
+  
+  // Estados: PENDIENTE_PAGO, PENDIENTE_VALIDACION, APROBADO, RECHAZADO, VENCIDO
+  estado          String    @default("PENDIENTE_PAGO")
+  
+  // Auditoría de aprobación/rechazo
+  aprobadoPorId   String?
+  aprobadoPor     User?     @relation("PagosAprobados", fields: [aprobadoPorId], references: [id], onDelete: SetNull)
   fechaAprob      DateTime?
+  rechazadoPorId  String?
+  rechazadoPor    User?     @relation("PagosRechazados", fields: [rechazadoPorId], references: [id], onDelete: SetNull)
+  fechaRechazo    DateTime?
+  motivoRechazo   String?
+  
+  // Control de duplicados
+  codigoVerificacion String? @unique // Hash único para evitar doble contabilización
+  
+  fechaSubida     DateTime  @default(now())
+  fechaVencimiento DateTime? // Para saber cuándo venció el pago
+  
+  historial       HistorialPago[]
+
+  @@index([alumnoId, estado])
+  @@index([periodoPagoId, estado])
+}
+
+model HistorialPago {
+  id          String   @id @default(uuid())
+  pagoId      String?
+  pago        Pago?    @relation(fields: [pagoId], references: [id], onDelete: Cascade)
+  usuarioId   String
+  usuario     User     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  accion      String   // "CREADO", "ENVIADO_VALIDACION", "APROBADO", "RECHAZADO", "REENVIADO", "SUSPENDIDO", "REACTIVADO"
+  estadoAnterior String?
+  estadoNuevo   String
+  descripcion   String?
+  createdAt     DateTime @default(now())
+
+  @@index([pagoId])
+  @@index([usuarioId])
+}
+
+model SuspensionAlumno {
+  id              String   @id @default(uuid())
+  alumnoId        String
+  alumno          User     @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  periodoPagoId   String
+  periodoPago     PeriodoPago @relation(fields: [periodoPagoId], references: [id], onDelete: Cascade)
+  motivo          String   // "Pago no aprobado para el periodo"
+  fechaSuspension DateTime @default(now())
+  fechaReactivacion DateTime?
+  reactivadoPorId String?
+  reactivadoPor   User?    @relation("Reactivaciones", fields: [reactivadoPorId], references: [id], onDelete: SetNull)
+  activa          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([alumnoId, periodoPagoId])
+  @@index([alumnoId, activa])
 }
 
 model Comunicado {

@@ -4,6 +4,7 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
   poweredByHeader: false,
+  output: 'standalone',
   experimental: {
     serverActions: {
       bodySizeLimit: '10mb',
