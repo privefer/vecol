@@ -95,3 +95,4 @@ vecol/
         │   └── lib/         # Autenticación criptográfica y lógica de negocio
         └── tests/           # Suite de pruebas automatizadas
 ```
+# Force deploy
