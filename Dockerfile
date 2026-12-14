@@ -84,4 +84,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 
 # Comando de inicio: sincronizar schema (db push), seed en background, servidor
 # Creamos un script temporal para ejecutar el seed en background sin afectar el servidor
-CMD ["sh", "-c", "cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && (echo '=== SEED (background) ===' && node prisma/seed-production.js) & echo '=== SERVER ===' && exec node server.js"]
+CMD ["sh", "-c", "cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && (echo '=== SEED (background) ===' && node prisma/seed-production.js) & echo '=== SERVER ===' && exec node server.js"] 
