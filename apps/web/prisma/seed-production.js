@@ -49,29 +49,25 @@ async function main() {
     }
   }
 
-  // Crear periodo activo
+  // Crear periodo activo (idempotente)
   const anioActual = new Date().getFullYear();
-  const periodo = await prisma.periodo.create({
-    data: {
-      year: anioActual,
-      active: true,
-      colegioId: colegio.id
-    }
+  const periodo = await prisma.periodo.upsert({
+    where: { year_colegioId: { year: anioActual, colegioId: colegio.id } },
+    update: { active: true },
+    create: { year: anioActual, active: true, colegioId: colegio.id }
   });
 
-  console.log(`✅ Periodo ${anioActual} creado y activado`);
+  console.log(`✅ Periodo ${anioActual} creado/actualizado y activado`);
 
-  // Crear bimestres
+  // Crear bimestres (idempotente)
   for (let i = 1; i <= 4; i++) {
-    await prisma.bimestre.create({
-      data: {
-        number: i,
-        periodoId: periodo.id,
-        autorizado: false
-      }
+    await prisma.bimestre.upsert({
+      where: { number_periodoId: { number: i, periodoId: periodo.id } },
+      update: { autorizado: false },
+      create: { number: i, periodoId: periodo.id, autorizado: false }
     });
   }
-  console.log('✅ 4 Bimestres creados');
+  console.log('✅ 4 Bimestres creados/actualizados');
 
   // Crear grados
   const gradosNombres = [
@@ -81,19 +77,23 @@ async function main() {
 
   const grados = {};
   for (const nombre of gradosNombres) {
-    const grado = await prisma.grado.create({
-      data: { nombre, colegioId: colegio.id }
+    const grado = await prisma.grado.upsert({
+      where: { name_colegioId: { name: nombre, colegioId: colegio.id } },
+      update: {},
+      create: { name: nombre, colegioId: colegio.id }
     });
     grados[nombre] = grado;
     
     // Crear sección A por defecto
-    await prisma.seccion.create({
-      data: { nombre: 'A', gradoId: grado.id }
+    await prisma.seccion.upsert({
+      where: { name_gradoId: { name: 'A', gradoId: grado.id } },
+      update: {},
+      create: { name: 'A', gradoId: grado.id }
     });
   }
   console.log(`✅ ${gradosNombres.length} grados y secciones creados`);
 
-  // Configuración de mensualidades 2026 (Marzo a Diciembre)
+  // Configuración de mensualidades 2026 (Marzo a Diciembre) - idempotente
   const mensualidades = [
     { mes: 3, anio: 2026, concepto: 'Pensión Marzo 2026', monto: 280.00 },
     { mes: 4, anio: 2026, concepto: 'Pensión Abril 2026', monto: 280.00 },
@@ -111,8 +111,16 @@ async function main() {
     const fechaVencimiento = new Date(m.anio, m.mes, 5, 23, 59, 59);
     const fechaLimitePago = new Date(m.anio, m.mes, 5, 23, 59, 59);
 
-    const config = await prisma.configuracionMensualidad.create({
-      data: {
+    const config = await prisma.configuracionMensualidad.upsert({
+      where: { colegioId_mes_anio: { colegioId: colegio.id, mes: m.mes, anio: m.anio } },
+      update: {
+        concepto: m.concepto,
+        monto: m.monto,
+        fechaVencimiento,
+        fechaLimitePago,
+        activo: true
+      },
+      create: {
         colegioId: colegio.id,
         mes: m.mes,
         anio: m.anio,
@@ -124,8 +132,10 @@ async function main() {
       }
     });
 
-    await prisma.periodoPago.create({
-      data: {
+    await prisma.periodoPago.upsert({
+      where: { colegioId_mes_anio: { colegioId: colegio.id, mes: m.mes, anio: m.anio } },
+      update: { estado: 'ABIERTO' },
+      create: {
         colegioId: colegio.id,
         configuracionMensualidadId: config.id,
         mes: m.mes,
@@ -137,9 +147,17 @@ async function main() {
     console.log(`  ✅ ${config.concepto} - S/. ${config.monto}`);
   }
 
-  // Matrícula 2026 (Enero)
-  const matriculaConfig = await prisma.configuracionMensualidad.create({
-    data: {
+  // Matrícula 2026 (Enero) - idempotente
+  const matriculaConfig = await prisma.configuracionMensualidad.upsert({
+    where: { colegioId_mes_anio: { colegioId: colegio.id, mes: 1, anio: 2026 } },
+    update: {
+      concepto: 'Matrícula 2026',
+      monto: 350.00,
+      fechaVencimiento: new Date(2026, 2, 5, 23, 59, 59),
+      fechaLimitePago: new Date(2026, 2, 5, 23, 59, 59),
+      activo: true
+    },
+    create: {
       colegioId: colegio.id,
       mes: 1,
       anio: 2026,
@@ -151,8 +169,10 @@ async function main() {
     }
   });
 
-  await prisma.periodoPago.create({
-    data: {
+  await prisma.periodoPago.upsert({
+    where: { colegioId_mes_anio: { colegioId: colegio.id, mes: 1, anio: 2026 } },
+    update: { estado: 'ABIERTO' },
+    create: {
       colegioId: colegio.id,
       configuracionMensualidadId: matriculaConfig.id,
       mes: 1,
@@ -173,7 +193,8 @@ async function main() {
 main()
   .catch((e) => {
     console.error('❌ Error en seed:', e);
-    process.exit(1);
+    // No hacer process.exit(1) para no matar el contenedor
+    // Solo loguear el error y continuar
   })
   .finally(async () => {
     await prisma.$disconnect();

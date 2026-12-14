@@ -82,6 +82,6 @@ ENV DATABASE_URL="file:/app/data/dev.db"
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
 
-# Comando de inicio: sincronizar schema (db push) + seed + servidor
-# Usamos db push porque no hay historial de migraciones, solo schema directo
-CMD ["sh", "-c", "cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && echo '=== SEED ===' && node prisma/seed-production.js && echo '=== SERVER ===' && node server.js"]
+# Comando de inicio: sincronizar schema (db push), seed en background, servidor
+# El seed se ejecuta en background para no bloquear el servidor si falla
+CMD ["sh", "-c", "cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && echo '=== SEED (background) ===' && node prisma/seed-production.js & echo '=== SERVER ===' && exec node server.js"]
