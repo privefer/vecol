@@ -68,9 +68,6 @@ COPY --from=builder /app/apps/web/node_modules/.prisma ./apps/web/node_modules/.
 COPY --from=builder /app/apps/web/node_modules/@prisma ./apps/web/node_modules/@prisma
 COPY --from=builder /app/apps/web/node_modules/prisma ./apps/web/node_modules/prisma
 
-# Copiar migraciones de Prisma para que migrate deploy funcione
-COPY --from=builder /app/apps/web/prisma/migrations ./apps/web/prisma/migrations
-
 # Cambiar al usuario no-root
 USER nextjs
 
@@ -85,5 +82,6 @@ ENV DATABASE_URL="file:/app/data/dev.db"
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
 
-# Comando de inicio: migraciones + servidor
-CMD ["sh", "-c", "cd /app/apps/web && node node_modules/prisma/build/index.js migrate deploy && node server.js"]
+# Comando de inicio: sincronizar schema (db push) + servidor
+# Usamos db push porque no hay historial de migraciones, solo schema directo
+CMD ["sh", "-c", "cd /app/apps/web && node node_modules/prisma/build/index.js db push && node server.js"]
