@@ -38,7 +38,7 @@ async function main() {
   ];
 
   for (const u of usuariosIniciales) {
-    const existing = await prisma.user.findUnique({ where: { username: u.username } });
+    const existing = await prisma.user.findUnique({ where: { username_colegioId: { username: u.username, colegioId: colegio.id } } });
     if (!existing) {
       await prisma.user.create({
         data: { ...u, colegioId: colegio.id }
