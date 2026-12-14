@@ -14,17 +14,18 @@ async function main() {
   } else {
     // Crear colegio desde variables de entorno
     colegio = await prisma.colegio.create({
-    data: {
-      slug: process.env.COLEGIO_SLUG || 'virgen-del-carmen',
-      nombre: process.env.COLEGIO_NOMBRE || 'I.E.P. Virgen del Carmen',
-      lema: process.env.COLEGIO_LEMA || 'El líder no nace, se hace...',
-      direccion: process.env.COLEGIO_DIRECCION || 'Av. Víctor Malásquez Mz. I Lote 2 – Pachacámac',
-      telefono: process.env.COLEGIO_TELEFONO || '946560837',
-      email: process.env.COLEGIO_EMAIL || 'ivc_167@hotmail.com',
-      colorPrincipal: process.env.COLEGIO_COLOR_PRINCIPAL || '#7A4B29',
-      colorSecundario: process.env.COLEGIO_COLOR_SECUNDARIO || '#E8C28A',
-    }
-  });
+      data: {
+        slug: process.env.COLEGIO_SLUG || 'virgen-del-carmen',
+        nombre: process.env.COLEGIO_NOMBRE || 'I.E.P. Virgen del Carmen',
+        lema: process.env.COLEGIO_LEMA || 'El líder no nace, se hace...',
+        direccion: process.env.COLEGIO_DIRECCION || 'Av. Víctor Malásquez Mz. I Lote 2 – Pachacámac',
+        telefono: process.env.COLEGIO_TELEFONO || '946560837',
+        email: process.env.COLEGIO_EMAIL || 'ivc_167@hotmail.com',
+        colorPrincipal: process.env.COLEGIO_COLOR_PRINCIPAL || '#7A4B29',
+        colorSecundario: process.env.COLEGIO_COLOR_SECUNDARIO || '#E8C28A',
+      }
+    });
+  }
 
   console.log(`✅ Colegio: ${colegio.nombre} (${colegio.slug})`);
 
