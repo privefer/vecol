@@ -9,9 +9,8 @@ async function main() {
     where: { slug: 'virgen-del-carmen' }
   });
 
-  if (existingColegio) {
-    console.log('✅ Colegio ya existe:', existingColegio.nombre);
-    colegio = existingColegio;
+  if (colegio) {
+    console.log('✅ Colegio ya existe:', colegio.nombre);
   } else {
     // Crear colegio desde variables de entorno
     colegio = await prisma.colegio.create({
