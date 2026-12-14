@@ -83,5 +83,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
 
 # Comando de inicio: sincronizar schema (db push), seed en background, servidor
-# Creamos un script temporal para ejecutar el seed en background sin afectar el servidor
-CMD ["sh", "-c", "cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && (echo '=== SEED (background) ===' && node prisma/seed-production.js) & echo '=== SERVER ===' && exec node server.js"] 
+# Usamos subshell para que cd se aplique a todos los comandos
+CMD ["sh", "-c", "(cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && echo '=== SEED (background) ===' && node prisma/seed-production.js) & exec node /app/apps/web/server.js"] 
