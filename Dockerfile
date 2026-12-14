@@ -84,4 +84,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 
 # Comando de inicio: sincronizar schema (db push) + seed + servidor
 # Usamos db push porque no hay historial de migraciones, solo schema directo
-CMD ["sh", "-c", "cd /app/apps/web && node node_modules/prisma/build/index.js db push && node prisma/seed-production.js && node server.js"]
+CMD ["sh", "-c", "cd /app/apps/web && echo '=== DB PUSH ===' && node node_modules/prisma/build/index.js db push && echo '=== SEED ===' && node prisma/seed-production.js && echo '=== SERVER ===' && node server.js"]
