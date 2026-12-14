@@ -5,17 +5,16 @@ async function main() {
   console.log('🌱 Iniciando seed de producción para VECOL...');
 
   // Verificar si ya existe el colegio
-  const existingColegio = await prisma.colegio.findUnique({
+  let colegio = await prisma.colegio.findUnique({
     where: { slug: 'virgen-del-carmen' }
   });
 
   if (existingColegio) {
-    console.log('✅ Colegio ya existe, omitiendo creación');
-    return;
-  }
-
-  // Crear colegio desde variables de entorno
-  const colegio = await prisma.colegio.create({
+    console.log('✅ Colegio ya existe:', existingColegio.nombre);
+    colegio = existingColegio;
+  } else {
+    // Crear colegio desde variables de entorno
+    colegio = await prisma.colegio.create({
     data: {
       slug: process.env.COLEGIO_SLUG || 'virgen-del-carmen',
       nombre: process.env.COLEGIO_NOMBRE || 'I.E.P. Virgen del Carmen',
@@ -28,7 +27,27 @@ async function main() {
     }
   });
 
-  console.log(`✅ Colegio creado: ${colegio.nombre} (${colegio.slug})`);
+  console.log(`✅ Colegio: ${colegio.nombre} (${colegio.slug})`);
+
+  // Crear usuarios si no existen
+  const usuariosIniciales = [
+    { username: '1000', password: '1000', role: 'DIRECTOR', firstName: 'Ana', lastName: 'Orosco (Dirección)' },
+    { username: '1001', password: '1001', role: 'AUXILIAR', firstName: 'Emilia', lastName: 'Solano Napán' },
+    { username: '1003', password: '1003', role: 'DOCENTE', firstName: 'Fernando', lastName: 'Ccasani' },
+    { username: '2026', password: '2026', role: 'ALUMNO', firstName: 'Saori', lastName: 'Camposano Alhua' },
+  ];
+
+  for (const u of usuariosIniciales) {
+    const existing = await prisma.user.findUnique({ where: { username: u.username } });
+    if (!existing) {
+      await prisma.user.create({
+        data: { ...u, colegioId: colegio.id }
+      });
+      console.log(`  ✅ Usuario creado: ${u.username} (${u.role})`);
+    } else {
+      console.log(`  ⏭️ Usuario ya existe: ${u.username}`);
+    }
+  }
 
   // Crear periodo activo
   const anioActual = new Date().getFullYear();
