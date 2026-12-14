@@ -56,6 +56,9 @@ ENV NODE_ENV=production
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
+# Crear directorio para base de datos y uploads ANTES de copiar archivos
+RUN mkdir -p /app/data /app/uploads && chown -R nextjs:nodejs /app/data /app/uploads
+
 # Copiar archivos necesarios desde builder (output standalone)
 COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder /app/apps/web/.next/standalone ./apps/web/
@@ -65,15 +68,18 @@ COPY --from=builder /app/apps/web/node_modules/.prisma ./apps/web/node_modules/.
 COPY --from=builder /app/apps/web/node_modules/@prisma ./apps/web/node_modules/@prisma
 COPY --from=builder /app/apps/web/node_modules/prisma ./apps/web/node_modules/prisma
 
-# Crear directorio para base de datos y uploads
-RUN mkdir -p /app/data /app/uploads && chown -R nextjs:nodejs /app/data /app/uploads
+# Copiar migraciones de Prisma para que migrate deploy funcione
+COPY --from=builder /app/apps/web/prisma/migrations ./apps/web/prisma/migrations
 
+# Cambiar al usuario no-root
 USER nextjs
 
 EXPOSE 3000
 
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
+# La base de datos debe estar en /app/data que es escribible por el usuario nextjs
+ENV DATABASE_URL="file:/app/data/dev.db"
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
