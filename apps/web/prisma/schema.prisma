@@ -4,337 +4,307 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
+  url      = env("DATABASE_URL")
 }
 
 model Colegio {
-  id              String   @id @default(uuid())
-  slug            String   @unique // "virgen-del-carmen"
-  nombre          String   // "I.E.P. Virgen del Carmen"
-  lema            String?  // "El líder no nace, se hace..."
-  direccion       String?  // "Av. Víctor Malásquez Mz. I Lote 2 – Pachacámac"
-  telefono        String?  // "946560837"
-  email           String?  // "ivc_167@hotmail.com"
-  logoUrl         String?
-  colorPrincipal  String?  @default("#7A4B29")
-  colorSecundario String?  @default("#E8C28A")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-
-  usuarios             User[]
-  periodos             Periodo[]
-  grados               Grado[]
-  comunicados          Comunicado[]
-  configuracionesPago  ConfiguracionMensualidad[]
-  periodosPago         PeriodoPago[]
+  id                  String                     @id @default(uuid())
+  slug                String                     @unique
+  nombre              String
+  lema                String?
+  direccion           String?
+  telefono            String?
+  email               String?
+  logoUrl             String?
+  colorPrincipal      String?                    @default("#7A4B29")
+  colorSecundario     String?                    @default("#E8C28A")
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+  comunicados         Comunicado[]
+  configuracionesPago ConfiguracionMensualidad[]
+  grados              Grado[]
+  periodos            Periodo[]
+  periodosPago        PeriodoPago[]
+  usuarios            User[]
 }
 
 model User {
-  id        String   @id @default(uuid())
-  username  String
-  password  String   
-  role      String   // DIRECTOR, DOCENTE, ALUMNO, AUXILIAR
-  firstName String
-  lastName  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  colegioId String
-  colegio   Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
-
-  matriculas         Matricula[]
-  entregas           Entrega[]
-  tramites           Tramite[]
-  pagos              Pago[]
-  pagosAprobados     Pago[]        @relation("PagosAprobados")
-  pagosRechazados    Pago[]        @relation("PagosRechazados")
-  cursosDictados     CursoDocente[]
-  comunicados        Comunicado[]
-  mensajesEnviados   Mensaje[]     @relation("MensajesEnviados")
-  mensajesRecibidos  Mensaje[]     @relation("MensajesRecibidos")
-  historialPagos     HistorialPago[]
-  suspensiones       SuspensionAlumno[]
-  reactivaciones     SuspensionAlumno[] @relation("Reactivaciones")
+  id                String             @id @default(uuid())
+  username          String
+  password          String
+  role              String
+  firstName         String
+  lastName          String
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  colegioId         String
+  comunicados       Comunicado[]
+  cursosDictados    CursoDocente[]
+  entregas          Entrega[]
+  historialPagos    HistorialPago[]
+  matriculas        Matricula[]
+  mensajesRecibidos Mensaje[]          @relation("MensajesRecibidos")
+  mensajesEnviados  Mensaje[]          @relation("MensajesEnviados")
+  pagosRechazados   Pago[]             @relation("PagosRechazados")
+  pagosAprobados    Pago[]             @relation("PagosAprobados")
+  pagos             Pago[]
+  reactivaciones    SuspensionAlumno[] @relation("Reactivaciones")
+  suspensiones      SuspensionAlumno[]
+  tramites          Tramite[]
+  colegio           Colegio            @relation(fields: [colegioId], references: [id], onDelete: Cascade)
 
   @@unique([username, colegioId])
 }
 
 model Periodo {
-  id        String   @id @default(uuid())
-  year      Int
-  active    Boolean  @default(false)
-  createdAt DateTime @default(now())
-
-  colegioId String
-  colegio   Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
-
+  id         String      @id @default(uuid())
+  year       Int
+  active     Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  colegioId  String
   bimestres  Bimestre[]
   matriculas Matricula[]
+  colegio    Colegio     @relation(fields: [colegioId], references: [id], onDelete: Cascade)
 
   @@unique([year, colegioId])
 }
 
 model Bimestre {
-  id        String   @id @default(uuid())
-  number    Int      
-  periodoId String
-  periodo   Periodo  @relation(fields: [periodoId], references: [id], onDelete: Cascade)
-  autorizado Boolean  @default(false)
-   
+  id             String          @id @default(uuid())
+  number         Int
+  periodoId      String
+  autorizado     Boolean         @default(false)
+  periodo        Periodo         @relation(fields: [periodoId], references: [id], onDelete: Cascade)
   registrosNotas RegistroNotas[]
 
   @@unique([number, periodoId])
 }
 
 model Grado {
-  id        String   @id @default(uuid())
-  name      String 
-
-  colegioId String
-  colegio   Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
-
-  secciones   Seccion[]
-  cursos      Curso[]
-  matriculas  Matricula[]
+  id          String       @id @default(uuid())
+  name        String
+  colegioId   String
   comunicados Comunicado[]
+  cursos      Curso[]
+  colegio     Colegio      @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  matriculas  Matricula[]
+  secciones   Seccion[]
 
   @@unique([name, colegioId])
 }
 
 model Seccion {
-  id      String @id @default(uuid())
-  name    String 
-  gradoId String
-  grado   Grado  @relation(fields: [gradoId], references: [id], onDelete: Cascade)
-
+  id         String      @id @default(uuid())
+  name       String
+  gradoId    String
   matriculas Matricula[]
+  grado      Grado       @relation(fields: [gradoId], references: [id], onDelete: Cascade)
 
   @@unique([name, gradoId])
 }
 
 model Curso {
-  id      String @id @default(uuid())
-  name    String
-  gradoId String
-  grado   Grado  @relation(fields: [gradoId], references: [id], onDelete: Cascade)
-
-  registrosNotas RegistroNotas[]
-  publicaciones  Publicacion[]
-  docentes       CursoDocente[]
+  id             String          @id @default(uuid())
+  name           String
+  gradoId        String
   asistencias    Asistencia[]
+  grado          Grado           @relation(fields: [gradoId], references: [id], onDelete: Cascade)
+  docentes       CursoDocente[]
+  publicaciones  Publicacion[]
+  registrosNotas RegistroNotas[]
 }
 
 model CursoDocente {
-  id       String @id @default(uuid())
-  cursoId  String
-  curso    Curso  @relation(fields: [cursoId], references: [id], onDelete: Cascade)
-  userId   String
-  docente  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id      String @id @default(uuid())
+  cursoId String
+  userId  String
+  docente User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  curso   Curso  @relation(fields: [cursoId], references: [id], onDelete: Cascade)
 
   @@unique([cursoId, userId])
 }
 
 model Matricula {
-  id        String @id @default(uuid())
-  userId    String
-  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  gradoId   String
-  grado     Grado  @relation(fields: [gradoId], references: [id], onDelete: Restrict)
-  seccionId String
-  seccion   Seccion @relation(fields: [seccionId], references: [id], onDelete: Restrict)
-  periodoId String
-  periodo   Periodo @relation(fields: [periodoId], references: [id], onDelete: Cascade)
-
-  registrosNotas RegistroNotas[]
+  id             String          @id @default(uuid())
+  userId         String
+  gradoId        String
+  seccionId      String
+  periodoId      String
   asistencias    Asistencia[]
+  periodo        Periodo         @relation(fields: [periodoId], references: [id], onDelete: Cascade)
+  seccion        Seccion         @relation(fields: [seccionId], references: [id])
+  grado          Grado           @relation(fields: [gradoId], references: [id])
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrosNotas RegistroNotas[]
 
   @@unique([userId, periodoId])
 }
 
 model Asistencia {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   matriculaId String
-  matricula   Matricula @relation(fields: [matriculaId], references: [id], onDelete: Cascade)
   cursoId     String
-  curso       Curso     @relation(fields: [cursoId], references: [id], onDelete: Cascade)
-  fecha       String    // Formato YYYY-MM-DD
-  estado      String    // P (Presente), T (Tardanza), F (Falta), J (Justificada)
+  fecha       String
+  estado      String
   observacion String?
+  curso       Curso     @relation(fields: [cursoId], references: [id], onDelete: Cascade)
+  matricula   Matricula @relation(fields: [matriculaId], references: [id], onDelete: Cascade)
 
   @@unique([matriculaId, cursoId, fecha])
 }
 
 model RegistroNotas {
-  id          String   @id @default(uuid())
-  matriculaId String
-  matricula   Matricula @relation(fields: [matriculaId], references: [id], onDelete: Cascade)
-  cursoId     String
-  curso       Curso    @relation(fields: [cursoId], references: [id], onDelete: Restrict)
-  bimestreId  String
-  bimestre    Bimestre @relation(fields: [bimestreId], references: [id], onDelete: Restrict)
-   
+  id              String    @id @default(uuid())
+  matriculaId     String
+  cursoId         String
+  bimestreId      String
   cuaderno        Float?
   tareas          Float?
   participacion   Float?
   actitud         Float?
   examenMensual   Float?
   examenBimestral Float?
+  bimestre        Bimestre  @relation(fields: [bimestreId], references: [id])
+  curso           Curso     @relation(fields: [cursoId], references: [id])
+  matricula       Matricula @relation(fields: [matriculaId], references: [id], onDelete: Cascade)
 
   @@unique([matriculaId, cursoId, bimestreId])
 }
 
 model Publicacion {
-  id        String          @id @default(uuid())
+  id        String    @id @default(uuid())
   title     String
   content   String?
-  type      String          // "TAREA", "MATERIAL"
+  type      String
   fileUrl   String?
-  createdAt DateTime        @default(now())
+  createdAt DateTime  @default(now())
   cursoId   String
-  curso     Curso           @relation(fields: [cursoId], references: [id], onDelete: Cascade)
   dueDate   DateTime?
-
-  entregas Entrega[]
+  entregas  Entrega[]
+  curso     Curso     @relation(fields: [cursoId], references: [id], onDelete: Cascade)
 }
 
 model Entrega {
   id            String      @id @default(uuid())
   publicacionId String
-  publicacion   Publicacion @relation(fields: [publicacionId], references: [id], onDelete: Cascade)
   userId        String
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   fileUrl       String?
   content       String?
   score         Float?
   feedback      String?
-  status        String      @default("ENTREGADO") // "ENTREGADO", "CALIFICADO"
+  status        String      @default("ENTREGADO")
   submittedAt   DateTime    @default(now())
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicacion   Publicacion @relation(fields: [publicacionId], references: [id], onDelete: Cascade)
 
   @@unique([publicacionId, userId])
 }
 
 model Tramite {
-  id          String        @id @default(uuid())
+  id          String   @id @default(uuid())
   userId      String
-  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type        String        
-  status      String        @default("PENDIENTE")
+  type        String
+  status      String   @default("PENDIENTE")
   description String?
-  fileUrl     String?       
-  requestDate DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  fileUrl     String?
+  requestDate DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-// ============================================
-// NUEVOS MODELOS PARA MÓDULO DE PAGOS PROFESIONALIZADO
-// ============================================
-
 model ConfiguracionMensualidad {
-  id              String   @id @default(uuid())
-  colegioId       String
-  colegio         Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
-  mes             Int      // 1-12
-  anio            Int
-  concepto        String   // "Pensión Marzo 2026"
-  monto           Float
-  fechaVencimiento DateTime // Día 5 del mes a las 23:59:59
-  fechaLimitePago DateTime // Día 5 inclusive
-  activo          Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-
-  periodosPago PeriodoPago[]
+  id               String        @id @default(uuid())
+  colegioId        String
+  mes              Int
+  anio             Int
+  concepto         String
+  monto            Float
+  fechaVencimiento DateTime
+  fechaLimitePago  DateTime
+  activo           Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  colegio          Colegio       @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  periodosPago     PeriodoPago[]
 
   @@unique([colegioId, mes, anio])
 }
 
 model PeriodoPago {
-  id                     String   @id @default(uuid())
-  colegioId              String
-  colegio                Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  id                         String                   @id @default(uuid())
+  colegioId                  String
   configuracionMensualidadId String
-  configuracionMensualidad ConfiguracionMensualidad @relation(fields: [configuracionMensualidadId], references: [id], onDelete: Cascade)
-  mes                    Int
-  anio                   Int
-  estado                 String   @default("ABIERTO") // ABIERTO, CERRADO, PROCESANDO_SUSPENSION
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
-
-  pagos       Pago[]
-  suspensiones SuspensionAlumno[]
+  mes                        Int
+  anio                       Int
+  estado                     String                   @default("ABIERTO")
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+  pagos                      Pago[]
+  configuracionMensualidad   ConfiguracionMensualidad @relation(fields: [configuracionMensualidadId], references: [id], onDelete: Cascade)
+  colegio                    Colegio                  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  suspensiones               SuspensionAlumno[]
 
   @@unique([colegioId, mes, anio])
 }
 
 model Pago {
-  id              String    @id @default(uuid())
-  alumnoId        String
-  alumno          User      @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
-  
-  // Referencia al período de pago (mes/año)
-  periodoPagoId   String?
-  periodoPago     PeriodoPago? @relation(fields: [periodoPagoId], references: [id], onDelete: SetNull)
-  
-  monto           Float
-  concepto        String    // "Matrícula 2026", "Pensión Marzo 2026", etc.
-  metodo          String    @default("YAPE") // YAPE, PLIN, TRANSFERENCIA, EFECTIVO
-  numeroOperacion String?
-  voucherUrl      String?   
-  
-  // Estados: PENDIENTE_PAGO, PENDIENTE_VALIDACION, APROBADO, RECHAZADO, VENCIDO
-  estado          String    @default("PENDIENTE_PAGO")
-  
-  // Auditoría de aprobación/rechazo
-  aprobadoPorId   String?
-  aprobadoPor     User?     @relation("PagosAprobados", fields: [aprobadoPorId], references: [id], onDelete: SetNull)
-  fechaAprob      DateTime?
-  rechazadoPorId  String?
-  rechazadoPor    User?     @relation("PagosRechazados", fields: [rechazadoPorId], references: [id], onDelete: SetNull)
-  fechaRechazo    DateTime?
-  motivoRechazo   String?
-  
-  // Control de duplicados
-  codigoVerificacion String? @unique // Hash único para evitar doble contabilización
-  
-  fechaSubida     DateTime  @default(now())
-  fechaVencimiento DateTime? // Para saber cuándo venció el pago
-  
-  historial       HistorialPago[]
+  id                 String          @id @default(uuid())
+  alumnoId           String
+  periodoPagoId      String?
+  monto              Float
+  concepto           String
+  metodo             String          @default("YAPE")
+  numeroOperacion    String?
+  voucherUrl         String?
+  estado             String          @default("PENDIENTE_PAGO")
+  aprobadoPorId      String?
+  fechaAprob         DateTime?
+  rechazadoPorId     String?
+  fechaRechazo       DateTime?
+  motivoRechazo      String?
+  codigoVerificacion String?         @unique
+  fechaSubida        DateTime        @default(now())
+  fechaVencimiento   DateTime?
+  historial          HistorialPago[]
+  rechazadoPor       User?           @relation("PagosRechazados", fields: [rechazadoPorId], references: [id])
+  aprobadoPor        User?           @relation("PagosAprobados", fields: [aprobadoPorId], references: [id])
+  periodoPago        PeriodoPago?    @relation(fields: [periodoPagoId], references: [id])
+  alumno             User            @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
 
   @@index([alumnoId, estado])
   @@index([periodoPagoId, estado])
 }
 
 model HistorialPago {
-  id          String   @id @default(uuid())
-  pagoId      String?
-  pago        Pago?    @relation(fields: [pagoId], references: [id], onDelete: Cascade)
-  usuarioId   String
-  usuario     User     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-  accion      String   // "CREADO", "ENVIADO_VALIDACION", "APROBADO", "RECHAZADO", "REENVIADO", "SUSPENDIDO", "REACTIVADO"
+  id             String   @id @default(uuid())
+  pagoId         String?
+  usuarioId      String
+  accion         String
   estadoAnterior String?
-  estadoNuevo   String
-  descripcion   String?
-  createdAt     DateTime @default(now())
+  estadoNuevo    String
+  descripcion    String?
+  createdAt      DateTime @default(now())
+  usuario        User     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  pago           Pago?    @relation(fields: [pagoId], references: [id], onDelete: Cascade)
 
   @@index([pagoId])
   @@index([usuarioId])
 }
 
 model SuspensionAlumno {
-  id              String   @id @default(uuid())
-  alumnoId        String
-  alumno          User     @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
-  periodoPagoId   String
-  periodoPago     PeriodoPago @relation(fields: [periodoPagoId], references: [id], onDelete: Cascade)
-  motivo          String   // "Pago no aprobado para el periodo"
-  fechaSuspension DateTime @default(now())
+  id                String      @id @default(uuid())
+  alumnoId          String
+  periodoPagoId     String
+  motivo            String
+  fechaSuspension   DateTime    @default(now())
   fechaReactivacion DateTime?
-  reactivadoPorId String?
-  reactivadoPor   User?    @relation("Reactivaciones", fields: [reactivadoPorId], references: [id], onDelete: SetNull)
-  activa          Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  reactivadoPorId   String?
+  activa            Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  reactivadoPor     User?       @relation("Reactivaciones", fields: [reactivadoPorId], references: [id])
+  periodoPago       PeriodoPago @relation(fields: [periodoPagoId], references: [id], onDelete: Cascade)
+  alumno            User        @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
 
   @@unique([alumnoId, periodoPagoId])
   @@index([alumnoId, activa])
@@ -346,21 +316,21 @@ model Comunicado {
   content     String
   imageUrl    String?
   authorId    String
-  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  gradoId     String?  
-  grado       Grado?   @relation(fields: [gradoId], references: [id], onDelete: SetNull)
+  gradoId     String?
   colegioId   String
-  colegio     Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
-  fechaEvento String?
   createdAt   DateTime @default(now())
+  fechaEvento String?
+  colegio     Colegio  @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  grado       Grado?   @relation(fields: [gradoId], references: [id])
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
 }
 
 model Mensaje {
-  id          String   @id @default(uuid())
-  senderId    String
-  sender      User     @relation("MensajesEnviados", fields: [senderId], references: [id], onDelete: Cascade)
-  receiverId  String
-  receiver    User     @relation("MensajesRecibidos", fields: [receiverId], references: [id], onDelete: Cascade)
-  content     String
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  content    String
+  createdAt  DateTime @default(now())
+  receiver   User     @relation("MensajesRecibidos", fields: [receiverId], references: [id], onDelete: Cascade)
+  sender     User     @relation("MensajesEnviados", fields: [senderId], references: [id], onDelete: Cascade)
 }
